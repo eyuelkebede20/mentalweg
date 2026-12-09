@@ -11,6 +11,7 @@ interface Props {
   timeConvention: TimeConvention;
   shiftStart: string;
   shiftEnd: string;
+  durationMin?: number;
   selectedSlot: SlotData | null;
   onSelectSlot: (slot: SlotData) => void;
   onRemoveSlot: () => void;
@@ -23,6 +24,7 @@ export default function CalendarTimelinePicker({
   timeConvention,
   shiftStart,
   shiftEnd,
+  durationMin = 60,
   selectedSlot,
   onSelectSlot,
   onRemoveSlot,
@@ -56,7 +58,7 @@ export default function CalendarTimelinePicker({
     const from = new Date().toISOString();
     const to = new Date(Date.now() + 30 * 24 * 3600000).toISOString();
 
-    fetch(`/api/public/slots?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&duration=60`)
+    fetch(`/api/public/slots?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&duration=${durationMin}`)
       .then(r => {
         if (!r.ok) throw new Error('Failed to load slots');
         return r.json();
@@ -69,7 +71,7 @@ export default function CalendarTimelinePicker({
         setError(err.message || 'Unable to load open appointments');
         setLoading(false);
       });
-  }, []);
+  }, [durationMin]);
 
   // Map slots by Date string YYYY-MM-DD
   const slotsByDate = useMemo(() => {

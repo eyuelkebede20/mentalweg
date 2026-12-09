@@ -17,6 +17,9 @@ interface Props {
   };
   timeConvention: TimeConvention;
   locationText: string;
+  practiceName?: string;
+  practitionerName?: string;
+  durationMin?: number;
   onDone: () => void;
   onOpenConventionModal?: () => void;
 }
@@ -25,17 +28,20 @@ export default function BookingConfirmation({
   bookingResult,
   timeConvention,
   locationText,
+  practiceName = 'YerasWEg Psychology Practice',
+  practitionerName = 'Dr. Hana Almaz',
+  durationMin = 60,
   onDone,
   onOpenConventionModal,
 }: Props) {
   const { sessionId, clientPublicId, clientName, slotStartUtc, status, message } = bookingResult;
   const isConfirmed = status === 'confirmed';
-  const timeFormatted = formatTimeSlot(slotStartUtc, timeConvention, 60);
+  const timeFormatted = formatTimeSlot(slotStartUtc, timeConvention, durationMin);
   const startDate = new Date(slotStartUtc);
 
   // Generate .ics calendar download
   const handleDownloadIcs = () => {
-    const end = new Date(startDate.getTime() + 60 * 60000);
+    const end = new Date(startDate.getTime() + durationMin * 60000);
     const pad = (n: number) => n.toString().padStart(2, '0');
     const toIcsDate = (d: Date) =>
       `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00Z`;
@@ -43,14 +49,14 @@ export default function BookingConfirmation({
     const icsContent = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
-      'PRODID:-//Mentalweg//Psychology Practice//EN',
+      `PRODID:-//${practiceName}//Psychology Practice//EN`,
       'BEGIN:VEVENT',
-      `UID:mentalweg-session-${sessionId}@mentalweg.et`,
+      `UID:yerasweg-session-${sessionId}@yerasweg.et`,
       `DTSTAMP:${toIcsDate(new Date())}`,
       `DTSTART:${toIcsDate(startDate)}`,
       `DTEND:${toIcsDate(end)}`,
-      `SUMMARY:Psychology Consultation with Dr. Hana`,
-      `DESCRIPTION:Confidential 1-hour individual therapy consultation. Reference: ${clientPublicId}`,
+      `SUMMARY:Psychology Consultation with ${practitionerName}`,
+      `DESCRIPTION:Confidential ${durationMin}-minute individual therapy consultation. Reference: ${clientPublicId}`,
       `LOCATION:${locationText}`,
       'STATUS:CONFIRMED',
       'END:VEVENT',
@@ -61,7 +67,7 @@ export default function BookingConfirmation({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `appointment-dr-hana-${sessionId}.ics`);
+    link.setAttribute('download', `appointment-yerasweg-${sessionId}.ics`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -84,8 +90,8 @@ export default function BookingConfirmation({
         </h2>
         <p className="confirmation-subtitle">
           {message || (isConfirmed
-            ? 'Your 1-hour confidential consultation with Dr. Hana is officially booked.'
-            : 'Your payment proof has been submitted. Dr. Hana will review the slip and finalize your spot.')}
+            ? `Your ${durationMin}-minute confidential consultation with ${practitionerName} is officially booked.`
+            : `Your payment proof has been submitted. ${practitionerName} will review the slip and finalize your spot.`)}
         </p>
 
         <div className="confirmation-meta-box">

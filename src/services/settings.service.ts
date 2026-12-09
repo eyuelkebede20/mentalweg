@@ -26,12 +26,18 @@ export const PaymentAccountConfigSchema = z.object({
 export type PaymentAccountConfig = z.infer<typeof PaymentAccountConfigSchema>;
 
 export const SettingsSchema = z.object({
-  practiceName: z.string().default('Mentalweg Psychology Practice'),
+  practiceName: z.string().default('YerasWEg Psychology Practice'),
   iconUrl: z.string().default(''),
+  practitionerName: z.string().default('Dr. Hana Almaz'),
+  practitionerCredentials: z.string().default('Licensed Clinical Psychologist'),
+  practitionerImageUrl: z.string().default(''),
   quote: z.string().default('Healing begins when we find a space to speak without fear of judgment.'),
   quoteAuthor: z.string().default('Dr. Hana Almaz, Clinical Psychologist'),
   bio: z.string().default('A dedicated, confidential therapeutic practice providing compassionate clinical care and psychoeducation in Addis Ababa.'),
   locationText: z.string().default('Bulgaria area, near the African Union, Addis Ababa'),
+  contactPhone: z.string().default(''),
+  contactEmail: z.string().default(''),
+  googleMapsUrl: z.string().default(''),
   accentColor: z.string().default('#2f6b5c'),
   shiftStart: z.string().default('09:00'),
   shiftEnd: z.string().default('17:00'),
@@ -103,11 +109,19 @@ export const SettingsSchema = z.object({
       active: true,
     }
   ]),
-  verifierBaseUrl: z.string().default('https://verifier.senaycreatives.org'),
+  verifierBaseUrl: z.string().default('https://verifier.senaycreatives.com'),
   verifierApiKey: z.string().default(''),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;
+
+export function normalizeVerifierBaseUrl(url?: string | null): string {
+  const trimmed = (url || '').trim().replace(/\/+$/, '');
+  if (!trimmed || trimmed === 'https://verifier.senaycreatives.org' || trimmed === 'http://verifier.senaycreatives.org') {
+    return 'https://verifier.senaycreatives.com';
+  }
+  return trimmed;
+}
 
 export async function getSettings(): Promise<Settings> {
   const row = db.select().from(settingsTable).limit(1).all();
@@ -116,18 +130,25 @@ export async function getSettings(): Promise<Settings> {
     db.insert(settingsTable).values({ data: defaults }).run();
     return defaults;
   }
+  let parsed: Settings;
   try {
-    return SettingsSchema.parse(row[0].data);
+    parsed = SettingsSchema.parse(row[0].data);
   } catch (e) {
     // Merge existing with defaults if any new keys are missing
     const merged = { ...SettingsSchema.parse({}), ...(typeof row[0].data === 'object' ? row[0].data : {}) };
-    return SettingsSchema.parse(merged);
+    parsed = SettingsSchema.parse(merged);
   }
+  parsed.verifierBaseUrl = normalizeVerifierBaseUrl(parsed.verifierBaseUrl);
+  return parsed;
 }
 
 export async function updateSettings(data: Partial<Settings>): Promise<Settings> {
   const current = await getSettings();
-  const updated = { ...current, ...data };
+  const updated = {
+    ...current,
+    ...data,
+    verifierBaseUrl: normalizeVerifierBaseUrl(data.verifierBaseUrl ?? current.verifierBaseUrl),
+  };
   
   // If shiftStart or shiftEnd changed, update default working hours if they follow shiftStart/End
   if (data.shiftStart || data.shiftEnd) {

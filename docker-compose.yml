@@ -18,8 +18,8 @@ services:
       - VERIFIER_BASE_URL=http://localhost:3001
       - VERIFIER_API_KEY=dummy-key
     volumes:
-      - mentalweg_data:/data
+      - yerasweg_data:/data
     restart: unless-stopped
 
 volumes:
-  mentalweg_data:
+  yerasweg_data:

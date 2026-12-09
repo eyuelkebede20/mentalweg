@@ -1,6 +1,6 @@
-# MentalWeg Admin System Architecture & Roadmap Recommendations
+# YerasWEg Admin System Architecture & Roadmap Recommendations
 
-This document outlines strategic recommendations and implementation blueprints for the MentalWeg Clinical & Practice Administration suite (`/admin/`).
+This document outlines strategic recommendations and implementation blueprints for the YerasWEg Clinical & Practice Administration suite (`/admin/`).
 
 ---
 
@@ -8,11 +8,11 @@ This document outlines strategic recommendations and implementation blueprints f
 
 ```mermaid
 flowchart LR
-    A["Patient Booking (public-app)"] -->|"Hold Slot + Submit Receipt"| B["MentalWeg Backend (Fastify)"]
+    A["Patient Booking (public-app)"] -->|"Hold Slot + Submit Receipt"| B["YerasWEg Backend (Fastify)"]
     B -->|"POST /verify with x-api-key"| C["Autonomous Verifier (verifier.senaycreatives.org)"]
     C -->|"Bank / Telebirr Status"| B
     B -->|"Auto-Confirm or Flag needs_review"| D[("SQLite data.db")]
-    D -->|"Session & Payment Logs"| E["MentalWeg Admin Portal (/admin/)"]
+    D -->|"Session & Payment Logs"| E["YerasWEg Admin Portal (/admin/)"]
 ```
 
 - **Standalone Verifier Endpoint**: `https://verifier.senaycreatives.org`

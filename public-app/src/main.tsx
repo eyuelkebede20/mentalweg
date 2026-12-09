@@ -12,7 +12,7 @@ if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/admi
       updateSW(true);
     },
     onOfflineReady() {
-      console.log('[PWA] Mentalweg is cached and ready for offline use.');
+      console.log('[PWA] YerasWEg is cached and ready for offline use.');
     },
     onRegisterError(error) {
       console.warn('[PWA] Service worker registration error:', error);

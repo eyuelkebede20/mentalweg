@@ -1,4 +1,4 @@
-# Mentalweg Task Tracker
+# YerasWEg Task Tracker
 
 ## âœ“ Phase 1: Foundations
 - âœ“ Init Fastify backend, Better-SQLite3, Drizzle ORM

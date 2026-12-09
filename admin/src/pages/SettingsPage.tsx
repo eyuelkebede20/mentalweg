@@ -70,16 +70,23 @@ export default function SettingsPage() {
   const { accentColor, setAccentColor, presets } = useTheme();
 
   // Profile & Landing Page Data
-  const [practiceName, setPracticeName] = useState("Mentalweg Psychology Practice");
+  const [practiceName, setPracticeName] = useState("YerasWEg Psychology Practice");
   const [iconUrl, setIconUrl] = useState("");
+  const [practitionerName, setPractitionerName] = useState("Dr. Hana Almaz");
+  const [practitionerCredentials, setPractitionerCredentials] = useState("Licensed Clinical Psychologist");
+  const [practitionerImageUrl, setPractitionerImageUrl] = useState("");
   const [quote, setQuote] = useState("Healing begins when we find a space to speak without fear of judgment.");
   const [quoteAuthor, setQuoteAuthor] = useState("Dr. Hana Almaz, Clinical Psychologist");
   const [bio, setBio] = useState("A dedicated, confidential therapeutic practice providing compassionate clinical care and psychoeducation in Addis Ababa.");
   const [locationText, setLocationText] = useState("Bulgaria area, near the African Union, Addis Ababa");
+  const [contactPhone, setContactPhone] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
+  const [googleMapsUrl, setGoogleMapsUrl] = useState("");
 
   // Shift & Hours Data
   const [shiftStart, setShiftStart] = useState("09:00");
   const [shiftEnd, setShiftEnd] = useState("16:00");
+  const [sessionDurationMin, setSessionDurationMin] = useState(60);
   const [hourlyRateEtb, setHourlyRateEtb] = useState(1200);
   const [schedulingFeePercent, setSchedulingFeePercent] = useState(25);
   const [bufferMin, setBufferMin] = useState(10);
@@ -115,7 +122,7 @@ export default function SettingsPage() {
   const [accounts, setAccounts] = useState<PaymentAccount[]>([]);
 
   // Autonomous Verifier Integration
-  const [verifierBaseUrl, setVerifierBaseUrl] = useState("https://verifier.senaycreatives.org");
+  const [verifierBaseUrl, setVerifierBaseUrl] = useState("https://verifier.senaycreatives.com");
   const [verifierApiKey, setVerifierApiKey] = useState("");
   const [showApiKey, setShowApiKey] = useState(false);
   const [testingVerifier, setTestingVerifier] = useState(false);
@@ -147,13 +154,22 @@ export default function SettingsPage() {
         if (data) {
           if (data.practiceName) setPracticeName(data.practiceName);
           if (data.iconUrl) setIconUrl(data.iconUrl);
+          if (data.practitionerName) setPractitionerName(data.practitionerName);
+          if (data.practitionerCredentials) setPractitionerCredentials(data.practitionerCredentials);
+          if (data.practitionerImageUrl) setPractitionerImageUrl(data.practitionerImageUrl);
           if (data.accentColor) setAccentColor(data.accentColor);
           if (data.quote) setQuote(data.quote);
           if (data.quoteAuthor) setQuoteAuthor(data.quoteAuthor);
           if (data.bio) setBio(data.bio);
           if (data.locationText) setLocationText(data.locationText);
+          if (data.contactPhone !== undefined) setContactPhone(data.contactPhone);
+          if (data.contactEmail !== undefined) setContactEmail(data.contactEmail);
+          if (data.googleMapsUrl !== undefined) setGoogleMapsUrl(data.googleMapsUrl);
           if (data.shiftStart) setShiftStart(data.shiftStart);
           if (data.shiftEnd) setShiftEnd(data.shiftEnd);
+          if (Array.isArray(data.durationsOffered) && data.durationsOffered.length > 0) {
+            setSessionDurationMin(Number(data.durationsOffered[0]) || 60);
+          }
           if (data.hourlyRateEtb) setHourlyRateEtb(data.hourlyRateEtb);
           if (data.schedulingFeePercent) setSchedulingFeePercent(data.schedulingFeePercent);
           if (data.bufferMin) setBufferMin(data.bufferMin);
@@ -189,13 +205,20 @@ export default function SettingsPage() {
       const payload = {
         practiceName,
         iconUrl,
+        practitionerName,
+        practitionerCredentials,
+        practitionerImageUrl,
         accentColor,
         quote,
         quoteAuthor,
         bio,
         locationText,
+        contactPhone,
+        contactEmail,
+        googleMapsUrl,
         shiftStart,
         shiftEnd,
+        durationsOffered: [Number(sessionDurationMin) || 60],
         hourlyRateEtb,
         schedulingFeePercent,
         bufferMin,
@@ -265,7 +288,7 @@ export default function SettingsPage() {
     } catch (err: any) {
       setVerifierTestResult({
         success: false,
-        message: 'Network error reaching MentalWeg backend: ' + err.message
+        message: 'Network error reaching YerasWEg backend: ' + err.message
       });
     } finally {
       setTestingVerifier(false);
@@ -733,16 +756,16 @@ export default function SettingsPage() {
                       onError={(e) => {
                         (e.currentTarget as HTMLElement).style.display = 'none';
                         const parent = e.currentTarget.parentElement;
-                        if (parent) parent.innerText = practiceName ? practiceName.trim().slice(0, 2).toUpperCase() : 'MW';
+                        if (parent) parent.innerText = practiceName && !practiceName.trim().toLowerCase().startsWith('yerasweg') ? practiceName.trim().slice(0, 2).toUpperCase() : 'YW';
                       }}
                     />
                   ) : (
-                    practiceName ? practiceName.trim().slice(0, 2).toUpperCase() : 'MW'
+                    practiceName && !practiceName.trim().toLowerCase().startsWith('yerasweg') ? practiceName.trim().slice(0, 2).toUpperCase() : 'YW'
                   )}
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
-                    {practiceName || 'Mentalweg Psychology Practice'}
+                    {practiceName || 'YerasWEg Psychology Practice'}
                   </div>
                   <div style={{ fontSize: '11px', color: 'var(--mut)' }}>
                     {iconUrl ? 'Custom Icon / Logo applied' : 'Fallback initials emblem active'}
@@ -772,6 +795,92 @@ export default function SettingsPage() {
                   <span>Preview Main Page ↗</span>
                 </a>
               </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '20px', marginBottom: '1.5rem' }}>
+            <div className="admin-form-group">
+              <label className="admin-label">Lead Practitioner Name</label>
+              <input
+                type="text"
+                value={practitionerName}
+                onChange={e => setPractitionerName(e.target.value)}
+                className="admin-input"
+              />
+            </div>
+            <div className="admin-form-group">
+              <label className="admin-label">Credentials / Title</label>
+              <input
+                type="text"
+                value={practitionerCredentials}
+                onChange={e => setPractitionerCredentials(e.target.value)}
+                className="admin-input"
+              />
+            </div>
+            <div className="admin-form-group">
+              <label className="admin-label">Practitioner Portrait URL (Optional)</label>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <input
+                  type="text"
+                  placeholder="https://... or upload portrait"
+                  value={practitionerImageUrl}
+                  onChange={e => setPractitionerImageUrl(e.target.value)}
+                  className="admin-input"
+                  style={{ flex: 1 }}
+                />
+                <label style={{ padding: '8px 14px', background: 'var(--off)', border: '1px solid var(--line)', borderRadius: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
+                  <Upload className="w-4 h-4 mr-1.5 inline" /> Upload
+                  <input
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        try {
+                          const url = await handleFileUpload(file);
+                          setPractitionerImageUrl(url);
+                        } catch (err: any) {
+                          alert('Upload error: ' + err.message);
+                        }
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px', marginBottom: '1.5rem' }}>
+            <div className="admin-form-group">
+              <label className="admin-label">Public Contact Phone (Optional)</label>
+              <input
+                type="text"
+                placeholder="+251..."
+                value={contactPhone}
+                onChange={e => setContactPhone(e.target.value)}
+                className="admin-input"
+              />
+            </div>
+            <div className="admin-form-group">
+              <label className="admin-label">Public Contact Email (Optional)</label>
+              <input
+                type="email"
+                placeholder="contact@yerasweg.et"
+                value={contactEmail}
+                onChange={e => setContactEmail(e.target.value)}
+                className="admin-input"
+              />
+            </div>
+            <div className="admin-form-group">
+              <label className="admin-label">Google Maps Link (Optional)</label>
+              <input
+                type="url"
+                placeholder="https://maps.google.com/..."
+                value={googleMapsUrl}
+                onChange={e => setGoogleMapsUrl(e.target.value)}
+                className="admin-input"
+              />
             </div>
           </div>
 
@@ -847,7 +956,21 @@ export default function SettingsPage() {
             </div>
 
             <div>
-              <label className="admin-label">Hourly Session Rate (ETB)</label>
+              <label className="admin-label">Session Duration (Minutes)</label>
+              <input
+                type="number"
+                min={15}
+                max={180}
+                step={5}
+                value={sessionDurationMin}
+                onChange={e => setSessionDurationMin(Number(e.target.value) || 60)}
+                className="admin-input"
+              />
+              <span style={{ fontSize: '12px', color: 'var(--mut)', marginTop: '4px', display: 'block' }}>Displayed on landing page & booking slots</span>
+            </div>
+
+            <div>
+              <label className="admin-label">Session Rate (ETB)</label>
               <input
                 type="number"
                 value={hourlyRateEtb}
@@ -1397,7 +1520,7 @@ export default function SettingsPage() {
                 <h2 style={{ fontSize: '18px', margin: 0, color: 'var(--ink)' }}>Autonomous Verifier Integration</h2>
               </div>
               <p style={{ color: 'var(--mut)', fontSize: '13px', margin: '4px 0 0' }}>
-                Connect MentalWeg to your standalone Verifier service to automatically validate Telebirr and CBE patient scheduling fees.
+                Connect YerasWEg to your standalone Verifier service to automatically validate Telebirr and CBE patient scheduling fees.
               </p>
             </div>
             <button
@@ -1432,7 +1555,7 @@ export default function SettingsPage() {
                   type="url"
                   value={verifierBaseUrl}
                   onChange={e => setVerifierBaseUrl(e.target.value)}
-                  placeholder="https://verifier.senaycreatives.org"
+                  placeholder="https://verifier.senaycreatives.com"
                   className="admin-input"
                   style={{ width: '100%', paddingRight: '40px' }}
                 />
@@ -1475,7 +1598,7 @@ export default function SettingsPage() {
                 </button>
               </div>
               <span style={{ fontSize: '11px', color: 'var(--mut)', display: 'block', marginTop: '4px' }}>
-                Generate or retrieve this key from your Verifier Admin Console (/admin).
+                Generate or retrieve this key from your Verifier Admin Console (/admin). Leave blank to use VERIFIER_API_KEY from .env.
               </span>
             </div>
           </div>
@@ -1486,7 +1609,7 @@ export default function SettingsPage() {
               <div>
                 <h4 style={{ margin: '0 0 4px', fontSize: '14px', color: 'var(--ink)' }}>Live Connection & Auth Probe</h4>
                 <p style={{ margin: 0, fontSize: '12px', color: 'var(--mut)' }}>
-                  Sends a real-time verification handshake to ensure MentalWeg can authenticate payments.
+                  Sends a real-time verification handshake to ensure YerasWEg can authenticate payments.
                 </p>
               </div>
               <button

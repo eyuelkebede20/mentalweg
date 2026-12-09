@@ -8,11 +8,11 @@ const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 
 const stageDir = path.join(rootDir, 'dist-cpanel');
-const rootAppDir = path.join(stageDir, 'mentalweg');
+const rootAppDir = path.join(stageDir, 'yerasweg');
 const bundleDir = path.join(rootAppDir, 'app'); // Subfolder avoids CloudLinux root node_modules collision
-const zipFile = path.join(rootDir, 'mentalweg-cpanel-bundle.zip');
+const zipFile = path.join(rootDir, 'yerasweg-cpanel-bundle.zip');
 
-console.log('🚀 Starting MentalWeg CloudLinux/Passenger Packager for mentalweg.senaycreatives.com...');
+console.log('🚀 Starting YerasWEg CloudLinux/Passenger Packager for yerasweg.senaycreatives.com...');
 
 // 1. Check & build all workspace applications
 console.log('🔨 Step 1: Checking and building workspace projects...');
@@ -63,11 +63,11 @@ const appAdminDist = path.join(bundleDir, 'admin', 'dist');
 fs.mkdirSync(appAdminDist, { recursive: true });
 fs.cpSync(adminDist, appAdminDist, { recursive: true });
 
-// Also stage client fallback directory (public at root, admin at /admin)
+// Also stage client fallback directory (public at root, admin at /adminme)
 const appClientDist = path.join(bundleDir, 'client');
 fs.mkdirSync(appClientDist, { recursive: true });
 fs.cpSync(publicDist, appClientDist, { recursive: true });
-const appClientAdminDist = path.join(appClientDist, 'admin');
+const appClientAdminDist = path.join(appClientDist, 'adminme');
 fs.mkdirSync(appClientAdminDist, { recursive: true });
 fs.cpSync(adminDist, appClientAdminDist, { recursive: true });
 
@@ -75,7 +75,7 @@ fs.cpSync(adminDist, appClientAdminDist, { recursive: true });
 console.log('📦 Step 5: Generating production package.json...');
 const rootPkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
 const prodPkg = {
-  name: 'mentalweg-server',
+  name: 'yerasweg-server',
   version: rootPkg.version || '1.0.0',
   main: 'dist/server.js',
   scripts: {
@@ -97,7 +97,7 @@ execSync('npm install --omit=dev --no-audit --no-fund --os=linux --cpu=x64', {
   shell: true
 });
 
-// 7. Populate Root Directory files (at api/mentalweg/)
+// 7. Populate Root Directory files (at api/yerasweg/)
 console.log('📦 Step 7: Configuring Passenger shim and persistent mounts...');
 
 // Create persistent uploads directory at application root
@@ -197,19 +197,19 @@ fs.writeFileSync(path.join(rootAppDir, 'app.cjs'), appCjs, 'utf8');
 // Fallback entrypoint bridge in case cPanel defaulted to app.js
 const appJs = `// cPanel Default Entrypoint Bridge
 // If cPanel Node.js Selector is pointing to app.js instead of app.cjs,
-// this forwards directly to app.cjs so MentalWeg runs either way.
+// this forwards directly to app.cjs so YerasWEg runs either way.
 require('./app.cjs');
 `;
 fs.writeFileSync(path.join(rootAppDir, 'app.js'), appJs, 'utf8');
 
 // Create .env.example
 const envExample = `# ==============================================================================
-# MentalWeg Environment Configuration
-# Deployment URL: https://mentalweg.senaycreatives.com
+# YerasWEg Environment Configuration
+# Deployment URL: https://yerasweg.senaycreatives.com
 # ==============================================================================
 
 # Canonical Base URL
-BASE_URL=https://mentalweg.senaycreatives.com
+BASE_URL=https://yerasweg.senaycreatives.com
 
 # Server Runtime & Port (CloudLinux / Passenger assigns PORT automatically)
 NODE_ENV=production
@@ -247,30 +247,30 @@ if (fs.existsSync(schemaSqlSource)) {
 }
 
 // 8. Create Zip Bundle (Optional offline archive)
-console.log('🗜️ Step 8: Generating mentalweg-cpanel-bundle.zip archive...');
+console.log('🗜️ Step 8: Generating yerasweg-cpanel-bundle.zip archive...');
 try {
   if (fs.existsSync(zipFile)) {
     fs.rmSync(zipFile, { force: true });
   }
-  execSync(`tar -a -c -f "${zipFile}" -C "${stageDir}" "mentalweg"`, {
+  execSync(`tar -a -c -f "${zipFile}" -C "${stageDir}" "yerasweg"`, {
     stdio: 'ignore',
     cwd: rootDir,
     shell: true
   });
   console.log(`🎉 SUCCESS: Generated ${zipFile}`);
 } catch (err) {
-  console.log('ℹ️ Note: Staged directory dist-cpanel/mentalweg is ready for direct FTP upload.');
+  console.log('ℹ️ Note: Staged directory dist-cpanel/yerasweg is ready for direct FTP upload.');
 }
 
 console.log(`
 ========================================================================
-✅ CLOUDLINUX / CPANEL COMPLIANT BUNDLE READY FOR MENTALWEG!
+✅ CLOUDLINUX / CPANEL COMPLIANT BUNDLE READY FOR YERASWEG!
 ========================================================================
-Archive: mentalweg-cpanel-bundle.zip
-Folder:  dist-cpanel/mentalweg/
+Archive: yerasweg-cpanel-bundle.zip
+Folder:  dist-cpanel/yerasweg/
 
-On-disk layout inside /api/mentalweg/:
-  /api/mentalweg/                 ◄── Application Root (CloudLinux owns root node_modules symlink)
+On-disk layout inside /api/yerasweg/:
+  /api/yerasweg/                  ◄── Application Root (CloudLinux owns root node_modules symlink)
   ├── app.cjs                     ◄── Passenger startup shim (boots ./app/dist/server.js)
   ├── app.js                      ◄── Fallback forwarder to app.cjs
   ├── tmp/restart.txt             ◄── Touch to restart app
@@ -280,8 +280,8 @@ On-disk layout inside /api/mentalweg/:
   └── app/                        ◄── Real production bundle in subfolder (NO symlink collisions!)
       ├── package.json
       ├── dist/                   ◄── Compiled Fastify server (server.js, app.js, routes, etc.)
-      ├── public-app/dist/        ◄── Public App SPA (mentalweg.senaycreatives.com)
-      ├── admin/dist/             ◄── Admin Portal SPA (mentalweg.senaycreatives.com/admin/)
+      ├── public-app/dist/        ◄── Public App SPA (yerasweg.senaycreatives.com)
+      ├── admin/dist/             ◄── Admin Portal SPA (yerasweg.senaycreatives.com/adminme/)
       └── node_modules/           ◄── Real production dependencies with Linux x64 binaries
 ========================================================================
 `);

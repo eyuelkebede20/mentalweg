@@ -88,7 +88,7 @@ By cultivating emotional granularity, we stop reacting blindly to our emotional 
     if (!fs.existsSync(filePath)) {
       const pdfContent = `%PDF-1.4
 1 0 obj
-<< /Title (${title}) /Author (Dr. Hana Almaz - Mentalweg) >>
+<< /Title (${title}) /Author (Dr. Hana Almaz - YerasWEg) >>
 endobj
 2 0 obj
 << /Type /Catalog /Pages 3 0 R >>
@@ -110,7 +110,7 @@ BT
 0 -30 Td
 (${subtitle}) Tj
 0 -25 Td
-(Mentalweg Clinical Psychology Practice - Dr. Hana Almaz) Tj
+(YerasWEg Clinical Psychology Practice - Dr. Hana Almaz) Tj
 0 -20 Td
 (Bulgaria Corridor Sanctuary, Addis Ababa, Ethiopia) Tj
 ET

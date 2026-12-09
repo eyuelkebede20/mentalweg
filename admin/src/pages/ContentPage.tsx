@@ -14,7 +14,8 @@ import {
   CheckCircle, 
   AlertCircle,
   FileDown,
-  Clock
+  Clock,
+  Sparkles
 } from 'lucide-react';
 
 interface BlogPost {
@@ -47,10 +48,20 @@ interface Material {
   createdAt?: string;
 }
 
+interface Workshop {
+  id: string;
+  title: string;
+  date: string;
+  category: 'latest' | 'previous';
+  imageUrl: string;
+  description: string;
+}
+
 export default function ContentPage() {
-  const [activeTab, setActiveTab] = useState<'posts' | 'materials'>('posts');
+  const [activeTab, setActiveTab] = useState<'posts' | 'materials' | 'workshops'>('posts');
   const [posts, setPosts] = useState<BlogPost[]>([]);
   const [materials, setMaterials] = useState<Material[]>([]);
+  const [workshops, setWorkshops] = useState<Workshop[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -83,6 +94,16 @@ export default function ContentPage() {
   const [materialSaving, setMaterialSaving] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
 
+  // Workshop Modal State
+  const [workshopModalOpen, setWorkshopModalOpen] = useState(false);
+  const [editingWorkshop, setEditingWorkshop] = useState<Workshop | null>(null);
+  const [workshopTitle, setWorkshopTitle] = useState('');
+  const [workshopDate, setWorkshopDate] = useState('');
+  const [workshopCategory, setWorkshopCategory] = useState<'latest' | 'previous'>('latest');
+  const [workshopImageUrl, setWorkshopImageUrl] = useState('');
+  const [workshopDescription, setWorkshopDescription] = useState('');
+  const [workshopSaving, setWorkshopSaving] = useState(false);
+
   // Preview Post Modal State
   const [previewPost, setPreviewPost] = useState<BlogPost | null>(null);
 
@@ -97,12 +118,14 @@ export default function ContentPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [resPosts, resMaterials] = await Promise.all([
+      const [resPosts, resMaterials, resWorkshops] = await Promise.all([
         fetch('/api/admin/posts').then(r => r.json()),
-        fetch('/api/admin/materials').then(r => r.json())
+        fetch('/api/admin/materials').then(r => r.json()),
+        fetch('/api/admin/workshops').then(r => r.json()).catch(() => [])
       ]);
       setPosts(Array.isArray(resPosts) ? resPosts : []);
       setMaterials(Array.isArray(resMaterials) ? resMaterials : []);
+      setWorkshops(Array.isArray(resWorkshops) ? resWorkshops : []);
     } catch {
       showToast('Failed to load content', 'error');
     } finally {
@@ -114,8 +137,8 @@ export default function ContentPage() {
     loadData();
   }, []);
 
-  // Handle File Upload for Materials or Post Covers
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>, target: 'postCover' | 'material') => {
+  // Handle File Upload for Materials, Post Covers, or Workshop Posters
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>, target: 'postCover' | 'material' | 'workshopCover') => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -138,6 +161,8 @@ export default function ContentPage() {
         if (res.ok && data.url) {
           if (target === 'postCover') {
             setPostCoverUrl(data.url);
+          } else if (target === 'workshopCover') {
+            setWorkshopImageUrl(data.url);
           } else {
             setMaterialFileUrl(data.url);
             setMaterialFileName(file.name);
@@ -368,6 +393,83 @@ export default function ContentPage() {
     setMaterialModalOpen(true);
   };
 
+  const resetWorkshopForm = () => {
+    setWorkshopTitle('');
+    setWorkshopDate('');
+    setWorkshopCategory('latest');
+    setWorkshopImageUrl('');
+    setWorkshopDescription('');
+  };
+
+  const openEditWorkshop = (workshop: Workshop) => {
+    setEditingWorkshop(workshop);
+    setWorkshopTitle(workshop.title);
+    setWorkshopDate(workshop.date);
+    setWorkshopCategory(workshop.category);
+    setWorkshopImageUrl(workshop.imageUrl);
+    setWorkshopDescription(workshop.description);
+    setWorkshopModalOpen(true);
+  };
+
+  const handleSaveWorkshop = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!workshopTitle || !workshopDate || !workshopImageUrl) {
+      showToast('Title, date/cohort, and poster image URL are required.', 'error');
+      return;
+    }
+
+    setWorkshopSaving(true);
+    try {
+      const payload = {
+        title: workshopTitle,
+        date: workshopDate,
+        category: workshopCategory,
+        imageUrl: workshopImageUrl,
+        description: workshopDescription,
+      };
+      const url = editingWorkshop ? `/api/admin/workshops/${editingWorkshop.id}` : '/api/admin/workshops';
+      const method = editingWorkshop ? 'PUT' : 'POST';
+
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (res.ok) {
+        if (Array.isArray(data.workshops)) setWorkshops(data.workshops);
+        else loadData();
+        showToast(editingWorkshop ? 'Workshop updated.' : 'Workshop added and published!');
+        setWorkshopModalOpen(false);
+        setEditingWorkshop(null);
+        resetWorkshopForm();
+      } else {
+        showToast(data.error || 'Failed to save workshop', 'error');
+      }
+    } catch (err: any) {
+      showToast(err.message, 'error');
+    } finally {
+      setWorkshopSaving(false);
+    }
+  };
+
+  const handleDeleteWorkshop = async (id: string, title: string) => {
+    if (!confirm(`Are you sure you want to delete workshop "${title}"?`)) return;
+    try {
+      const res = await fetch(`/api/admin/workshops/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok) {
+        showToast('Workshop deleted.');
+        setWorkshops(Array.isArray(data.workshops) ? data.workshops : workshops.filter(w => w.id !== id));
+      } else {
+        showToast(data.error || 'Failed to delete workshop', 'error');
+      }
+    } catch (err: any) {
+      showToast(err.message, 'error');
+    }
+  };
+
   const filteredPosts = posts.filter(p => {
     const matchesSearch = p.title.toLowerCase().includes(search.toLowerCase()) || 
       (p.excerpt && p.excerpt.toLowerCase().includes(search.toLowerCase())) ||
@@ -381,6 +483,14 @@ export default function ContentPage() {
       (m.description && m.description.toLowerCase().includes(search.toLowerCase())) ||
       m.category.toLowerCase().includes(search.toLowerCase());
     const matchesCat = categoryFilter === 'all' || m.category === categoryFilter;
+    return matchesSearch && matchesCat;
+  });
+
+  const filteredWorkshops = workshops.filter(w => {
+    const matchesSearch = w.title.toLowerCase().includes(search.toLowerCase()) ||
+      w.description.toLowerCase().includes(search.toLowerCase()) ||
+      w.date.toLowerCase().includes(search.toLowerCase());
+    const matchesCat = categoryFilter === 'all' || w.category === categoryFilter;
     return matchesSearch && matchesCat;
   });
 
@@ -445,7 +555,7 @@ export default function ContentPage() {
             >
               <Plus className="w-4 h-4" /> Write New Article
             </button>
-          ) : (
+          ) : activeTab === 'materials' ? (
             <button
               onClick={() => {
                 setEditingMaterial(null);
@@ -468,12 +578,35 @@ export default function ContentPage() {
             >
               <Upload className="w-4 h-4" /> Upload New Material
             </button>
+          ) : (
+            <button
+              onClick={() => {
+                setEditingWorkshop(null);
+                resetWorkshopForm();
+                setWorkshopModalOpen(true);
+              }}
+              style={{
+                background: 'var(--acc)',
+                color: '#fff',
+                border: 'none',
+                padding: '9px 16px',
+                borderRadius: '8px',
+                fontWeight: 600,
+                fontSize: '13px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}
+            >
+              <Plus className="w-4 h-4" /> Add Workshop
+            </button>
           )}
         </div>
       </header>
 
       {/* Main Tabs */}
-      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--line)', paddingBottom: '12px', marginBottom: '1.5rem' }}>
+      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--line)', paddingBottom: '12px', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
         <button
           onClick={() => {
             setActiveTab('posts');
@@ -519,6 +652,29 @@ export default function ContentPage() {
           <FileDown className="w-4 h-4" />
           <span>Patient Materials & Worksheets ({materials.length})</span>
         </button>
+
+        <button
+          onClick={() => {
+            setActiveTab('workshops');
+            setCategoryFilter('all');
+          }}
+          style={{
+            background: activeTab === 'workshops' ? 'var(--acc)' : 'var(--card)',
+            color: activeTab === 'workshops' ? '#fff' : 'var(--ink)',
+            border: '1px solid var(--line)',
+            padding: '8px 18px',
+            borderRadius: '20px',
+            cursor: 'pointer',
+            fontWeight: 600,
+            fontSize: '13px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px'
+          }}
+        >
+          <Sparkles className="w-4 h-4" />
+          <span>Workshops & Masterclasses ({workshops.length})</span>
+        </button>
       </div>
 
       {/* Filter Bar */}
@@ -527,7 +683,13 @@ export default function ContentPage() {
           <Search className="w-4 h-4" style={{ position: 'absolute', left: '12px', top: '11px', color: 'var(--mut)', pointerEvents: 'none' }} />
           <input
             type="text"
-            placeholder={activeTab === 'posts' ? "Search articles by title or keyword..." : "Search materials by title or purpose..."}
+            placeholder={
+              activeTab === 'posts'
+                ? 'Search articles by title or keyword...'
+                : activeTab === 'materials'
+                  ? 'Search materials by title or purpose...'
+                  : 'Search workshops by title, cohort, or description...'
+            }
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="admin-input"
@@ -546,7 +708,14 @@ export default function ContentPage() {
             <option value="all">All Categories</option>
             {activeTab === 'posts' 
               ? postCategories.map(cat => <option key={cat} value={cat}>{cat}</option>)
-              : materialCategories.map(cat => <option key={cat} value={cat}>{cat}</option>)
+              : activeTab === 'materials'
+                ? materialCategories.map(cat => <option key={cat} value={cat}>{cat}</option>)
+                : (
+                  <>
+                    <option value="latest">Upcoming & Active</option>
+                    <option value="previous">Past Archive</option>
+                  </>
+                )
             }
           </select>
         </div>
@@ -795,6 +964,77 @@ export default function ContentPage() {
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ================= TAB 3: WORKSHOPS & MASTERCLASSES ================= */}
+      {activeTab === 'workshops' && (
+        <section>
+          {loading ? (
+            <p style={{ textAlign: 'center', padding: '2rem', color: 'var(--mut)' }}>Loading workshops...</p>
+          ) : filteredWorkshops.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '3rem', background: 'var(--card)', borderRadius: '12px', border: '1px solid var(--line)' }}>
+              <Sparkles className="w-10 h-10 text-mut" style={{ margin: '0 auto 12px', opacity: 0.5 }} />
+              <h3 style={{ margin: '0 0 6px', color: 'var(--ink)' }}>No workshops or training posters found</h3>
+              <p style={{ color: 'var(--mut)', fontSize: '13px', margin: '0 0 1rem' }}>Add upcoming cohorts or past workshop posters to display dynamically on the public Workshops page.</p>
+              <button
+                onClick={() => {
+                  setEditingWorkshop(null);
+                  resetWorkshopForm();
+                  setWorkshopModalOpen(true);
+                }}
+                style={{ background: 'var(--acc)', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '13px' }}
+              >
+                Add First Workshop
+              </button>
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '16px' }}>
+              {filteredWorkshops.map(w => (
+                <div
+                  key={w.id}
+                  style={{
+                    background: 'var(--card)',
+                    border: '1px solid var(--line)',
+                    borderRadius: '12px',
+                    overflow: 'hidden',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    boxShadow: '0 2px 8px rgba(0,0,0,0.03)'
+                  }}
+                >
+                  <img src={w.imageUrl} alt={w.title} style={{ width: '100%', height: '165px', objectFit: 'cover' }} />
+                  <div style={{ padding: '1.15rem', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '8px' }}>
+                        <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '12px', background: 'var(--off)', color: w.category === 'latest' ? 'var(--acc)' : 'var(--mut)' }}>
+                          {w.category === 'latest' ? 'UPCOMING' : 'ARCHIVE'} · {w.date}
+                        </span>
+                      </div>
+                      <h3 style={{ margin: '0 0 6px', fontSize: '16px', color: 'var(--ink)', lineHeight: 1.35 }}>{w.title}</h3>
+                      <p style={{ margin: '0 0 12px', fontSize: '13px', color: 'var(--mut)', lineHeight: 1.5 }}>{w.description}</p>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px', paddingTop: '10px', borderTop: '1px solid var(--line)' }}>
+                      <button
+                        onClick={() => openEditWorkshop(w)}
+                        style={{ background: 'var(--off)', border: '1px solid var(--line)', padding: '5px 10px', borderRadius: '6px', cursor: 'pointer', color: 'var(--ink)', fontSize: '12px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                        title="Edit Workshop"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" /> Edit
+                      </button>
+                      <button
+                        onClick={() => handleDeleteWorkshop(w.id, w.title)}
+                        style={{ background: 'var(--off)', border: '1px solid #fecaca', padding: '5px 8px', borderRadius: '6px', cursor: 'pointer', color: '#dc2626' }}
+                        title="Delete Workshop"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -1098,6 +1338,131 @@ export default function ContentPage() {
                   }}
                 >
                   {materialSaving ? 'Saving...' : editingMaterial ? 'Update Material' : 'Save & Publish'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL: ADD/EDIT WORKSHOP ================= */}
+      {workshopModalOpen && (
+        <div className="admin-modal-backdrop" onClick={() => setWorkshopModalOpen(false)}>
+          <div
+            className="admin-modal-card"
+            onClick={e => e.stopPropagation()}
+            style={{ padding: '1.75rem', maxWidth: '540px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+              <h3 style={{ margin: 0, fontSize: '18px', color: 'var(--ink)' }}>
+                {editingWorkshop ? 'Edit Workshop / Masterclass' : 'Add Workshop / Masterclass'}
+              </h3>
+              <button onClick={() => setWorkshopModalOpen(false)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--mut)' }}>
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveWorkshop}>
+              <div className="admin-form-group">
+                <label className="admin-label">Workshop Title *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Mindfulness & Stress Resilience in the Workplace"
+                  value={workshopTitle}
+                  onChange={e => setWorkshopTitle(e.target.value)}
+                  className="admin-input"
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="admin-form-group">
+                  <label className="admin-label">Date / Cohort *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Next Cohort: Jan 2027"
+                    value={workshopDate}
+                    onChange={e => setWorkshopDate(e.target.value)}
+                    className="admin-input"
+                  />
+                </div>
+                <div className="admin-form-group">
+                  <label className="admin-label">Status Category</label>
+                  <select
+                    value={workshopCategory}
+                    onChange={e => setWorkshopCategory(e.target.value as 'latest' | 'previous')}
+                    className="admin-select"
+                  >
+                    <option value="latest">Upcoming & Active</option>
+                    <option value="previous">Past Archive</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="admin-form-group">
+                <label className="admin-label">Poster Image URL *</label>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    required
+                    placeholder="https://... or upload image"
+                    value={workshopImageUrl}
+                    onChange={e => setWorkshopImageUrl(e.target.value)}
+                    className="admin-input"
+                    style={{ flex: 1 }}
+                  />
+                  <label style={{ padding: '8px 12px', background: 'var(--off)', border: '1px solid var(--line)', borderRadius: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', fontSize: '13px', fontWeight: 600 }}>
+                    <Upload className="w-4 h-4 mr-1 inline" />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      onChange={e => handleFileUpload(e, 'workshopCover')}
+                    />
+                  </label>
+                </div>
+                {workshopImageUrl && (
+                  <div style={{ marginTop: '8px' }}>
+                    <img src={workshopImageUrl} alt="Workshop Preview" style={{ maxHeight: '110px', borderRadius: '6px', objectFit: 'cover' }} />
+                  </div>
+                )}
+              </div>
+
+              <div className="admin-form-group">
+                <label className="admin-label">Description</label>
+                <textarea
+                  rows={3}
+                  placeholder="Describe what participants will learn and who the workshop serves..."
+                  value={workshopDescription}
+                  onChange={e => setWorkshopDescription(e.target.value)}
+                  className="admin-input"
+                  style={{ resize: 'vertical' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '1rem', borderTop: '1px solid var(--line)' }}>
+                <button
+                  type="button"
+                  onClick={() => setWorkshopModalOpen(false)}
+                  style={{ padding: '8px 16px', borderRadius: '8px', border: '1px solid var(--line)', background: 'var(--card)', cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={workshopSaving}
+                  style={{
+                    background: 'var(--acc)',
+                    color: '#fff',
+                    border: 'none',
+                    padding: '8px 20px',
+                    borderRadius: '8px',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {workshopSaving ? 'Saving...' : editingWorkshop ? 'Update Workshop' : 'Add Workshop'}
                 </button>
               </div>
             </form>

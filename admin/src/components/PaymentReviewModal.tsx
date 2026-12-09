@@ -131,6 +131,8 @@ export function PaymentReviewModal({
   const [actionLoading, setActionLoading] = useState<'accept' | 'reject' | 'reverify' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [reverifyFeedback, setReverifyFeedback] = useState<string | null>(null);
+  const [telebirrBounce, setTelebirrBounce] = useState<{ targetUrl: string } | null>(null);
+  const [bounceHtml, setBounceHtml] = useState('');
   const [isZoomed, setIsZoomed] = useState(false);
 
   if (!isOpen || !payment) return null;
@@ -143,7 +145,7 @@ export function PaymentReviewModal({
     setTimeout(() => setCopiedRef(false), 2000);
   };
 
-  const handleReverify = async () => {
+  const handleReverify = async (bouncedHtml?: string) => {
     try {
       setActionLoading('reverify');
       setErrorMessage(null);
@@ -151,11 +153,17 @@ export function PaymentReviewModal({
       const res = await fetch(`/api/admin/payments/${payment.id}/reverify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(bouncedHtml ? { html: bouncedHtml } : {}),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.verified) {
+        if (data.code === 'GEO_BLOCKED' && data.clientBounce?.targetUrl) {
+          setTelebirrBounce({ targetUrl: data.clientBounce.targetUrl });
+        }
         throw new Error(data.message || data.error || 'Re-verification failed. Slip could not be verified automatically.');
       }
+      setTelebirrBounce(null);
+      setBounceHtml('');
       setReverifyFeedback(data.message || 'Payment verified automatically via Verifier API!');
       setTimeout(() => {
         onPaymentConfirmed?.(payment.id);
@@ -175,6 +183,7 @@ export function PaymentReviewModal({
       const res = await fetch(`/api/admin/payments/${payment.id}/confirm`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -312,11 +321,81 @@ export function PaymentReviewModal({
             color: '#b91c1c',
             fontSize: '13px',
             display: 'flex',
-            alignItems: 'center',
+            flexDirection: 'column',
             gap: '8px',
           }}>
-            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-            <span>{errorMessage}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+              <span>{errorMessage}</span>
+            </div>
+            {telebirrBounce && (
+              <div style={{
+                background: '#fff',
+                border: '1px solid #fca5a5',
+                borderRadius: '8px',
+                padding: '10px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+                color: '#1e293b',
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 600 }}>
+                    Ethio Telecom geo-blocked cloud lookup. Open the official receipt, copy all text (Ctrl+A, Ctrl+C), and paste below:
+                  </span>
+                  <a
+                    href={telebirrBounce.targetUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      color: '#0284c7',
+                      textDecoration: 'underline',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                    }}
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" /> Open Ethio Telecom Receipt
+                  </a>
+                </div>
+                <textarea
+                  rows={3}
+                  placeholder="Paste copied Telebirr receipt text or HTML here..."
+                  value={bounceHtml}
+                  onChange={(e) => setBounceHtml(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '6px 8px',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '12px',
+                    fontFamily: 'monospace',
+                  }}
+                />
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    disabled={actionLoading !== null || !bounceHtml.trim()}
+                    onClick={() => handleReverify(bounceHtml.trim())}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      background: '#0284c7',
+                      color: '#fff',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      cursor: actionLoading !== null || !bounceHtml.trim() ? 'not-allowed' : 'pointer',
+                      opacity: actionLoading !== null || !bounceHtml.trim() ? 0.6 : 1,
+                    }}
+                  >
+                    {actionLoading === 'reverify' ? 'Verifying...' : 'Verify Pasted Receipt'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -794,7 +873,7 @@ export function PaymentReviewModal({
               <>
                 <button
                   type="button"
-                  onClick={handleReverify}
+                  onClick={() => handleReverify()}
                   disabled={actionLoading !== null}
                   style={{
                     padding: '8px 16px',

@@ -1,6 +1,6 @@
 -- ==============================================================================
--- Mentalweg Clinical & Practice Management System - Database Schema (SQLite)
--- Deployment Target: https://mentalweg.senaycreatives.com
+-- YerasWEg Clinical & Practice Management System - Database Schema (SQLite)
+-- Deployment Target: https://yerasweg.senaycreatives.com
 -- Engine: SQLite 3 with WAL Journal Mode
 -- ==============================================================================
 
@@ -238,7 +238,7 @@ CREATE TABLE IF NOT EXISTS `materials` (
 -- ==============================================================================
 
 -- Default Primary Administrator (Email: admin@example.com / Password: admin123)
--- Password hash generated using argon2id (compatible with Mentalweg authentication)
+-- Password hash generated using argon2id (compatible with YerasWEg authentication)
 INSERT OR IGNORE INTO `admin` (`id`, `email`, `password_hash`)
 VALUES
   (1, 'admin@example.com', '$argon2id$v=19$m=65536,p=4,t=3$R98yJhiko8VHvEUZ5UCG1g$Ubc3s76tARr21fx+CWAF5977A41qtHS90R1NPcw0wQw');
@@ -246,8 +246,8 @@ VALUES
 -- Default Payment Accounts (Telebirr & Commercial Bank of Ethiopia)
 INSERT OR IGNORE INTO `payment_accounts` (`id`, `provider`, `account_number`, `holder_name`, `active`)
 VALUES
-  (1, 'telebirr', '0911234567', 'Mentalweg Psychology Practice', 1),
-  (2, 'cbe', '1000123456789', 'Mentalweg Clinical Services', 1);
+  (1, 'telebirr', '0911234567', 'YerasWEg Psychology Practice', 1),
+  (2, 'cbe', '1000123456789', 'YerasWEg Clinical Services', 1);
 
 -- Default Ethiopian Public Holidays
 INSERT OR IGNORE INTO `holidays` (`id`, `date`, `name`, `active`)

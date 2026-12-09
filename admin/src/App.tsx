@@ -35,14 +35,57 @@ function Navigation() {
     return () => clearInterval(interval);
   }, [location.pathname]);
 
-  const navItems = [
-    { path: '/', label: 'Today', icon: Clock },
-    { path: '/calendar', label: 'Calendar', icon: Calendar },
-    { path: '/intake', label: 'New Patient', icon: UserPlus },
-    { path: '/clients', label: 'Users & Patients', icon: Users, badge: pendingPatientsCount },
-    { path: '/content', label: 'Resources', icon: BookOpen },
-    { path: '/money', label: 'Money', icon: DollarSign },
-    { path: '/settings', label: 'Settings', icon: SettingsIcon },
+  const navGroups = [
+    {
+      group: 'Schedule',
+      items: [
+        { path: '/', label: 'Today', icon: Clock },
+        { path: '/calendar', label: 'Calendar', icon: Calendar },
+        { path: '/intake', label: 'New Patient', icon: UserPlus },
+      ],
+    },
+    {
+      group: 'Care & Community',
+      items: [
+        { path: '/clients', label: 'Users & Patients', icon: Users, badge: pendingPatientsCount },
+        { path: '/content', label: 'Resources', icon: BookOpen },
+      ],
+    },
+    {
+      group: 'Practice & Admin',
+      items: [
+        { path: '/money', label: 'Money', icon: DollarSign },
+        { path: '/settings', label: 'Settings', icon: SettingsIcon },
+      ],
+    },
+  ];
+
+  const mobileNavTabs = [
+    {
+      path: '/',
+      label: 'Schedule',
+      icon: Calendar,
+      isActive: location.pathname === '/' || location.pathname === '/calendar' || location.pathname === '/intake',
+    },
+    {
+      path: '/clients',
+      label: 'Patients',
+      icon: Users,
+      badge: pendingPatientsCount,
+      isActive: location.pathname === '/clients',
+    },
+    {
+      path: '/content',
+      label: 'Resources',
+      icon: BookOpen,
+      isActive: location.pathname === '/content',
+    },
+    {
+      path: '/settings',
+      label: 'Practice',
+      icon: SettingsIcon,
+      isActive: location.pathname === '/settings' || location.pathname === '/money',
+    },
   ];
 
   return (
@@ -52,43 +95,48 @@ function Navigation() {
         <div>
           <div className="sidebar-brand">
             <div className="brand-logo" style={{ background: accentColor }}>
-              MW
+              YW
             </div>
             <div>
-              <h2 className="brand-title">Mentalweg</h2>
+              <h2 className="brand-title">YerasWEg</h2>
               <span className="brand-badge">Clinical CMS</span>
             </div>
           </div>
 
           <div className="nav-links-list">
-            {navItems.map(item => {
-              const Icon = item.icon;
-              const active = location.pathname === item.path;
-              return (
-                <Link
-                  key={item.path}
-                  to={item.path}
-                  className={`nav-item-link ${active ? 'active' : ''}`}
-                  style={{ display: 'flex', alignItems: 'center' }}
-                >
-                  <Icon className="w-4 h-4 mr-2.5" />
-                  <span style={{ flex: 1 }}>{item.label}</span>
-                  {Boolean(item.badge && item.badge > 0) && (
-                    <span style={{
-                      background: '#d97706',
-                      color: '#fff',
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      padding: '1px 6px',
-                      borderRadius: '999px',
-                      lineHeight: '16px'
-                    }}>
-                      {item.badge}
-                    </span>
-                  )}
-                </Link>
-              );
-            })}
+            {navGroups.map(group => (
+              <div key={group.group} className="nav-group-section">
+                <span className="nav-group-label">{group.group}</span>
+                {group.items.map(item => {
+                  const Icon = item.icon;
+                  const active = location.pathname === item.path;
+                  return (
+                    <Link
+                      key={item.path}
+                      to={item.path}
+                      className={`nav-item-link ${active ? 'active' : ''}`}
+                      style={{ display: 'flex', alignItems: 'center' }}
+                    >
+                      <Icon className="w-4 h-4 mr-2.5" />
+                      <span style={{ flex: 1 }}>{item.label}</span>
+                      {Boolean(item.badge && item.badge > 0) && (
+                        <span style={{
+                          background: '#d97706',
+                          color: '#fff',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          padding: '1px 6px',
+                          borderRadius: '999px',
+                          lineHeight: '16px'
+                        }}>
+                          {item.badge}
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            ))}
           </div>
         </div>
 
@@ -104,7 +152,7 @@ function Navigation() {
                   setTimeout(() => setShowIosTip(false), 8000);
                 }
               }}
-              title="Install Mentalweg Clinical CMS app to your home screen or desktop"
+              title="Install YerasWEg Clinical CMS app to your home screen or desktop"
             >
               <Download className="w-3.5 h-3.5 mr-1.5" />
               <span>Install Clinical App</span>
@@ -132,13 +180,21 @@ function Navigation() {
       {/* Mobile Phone Top Header */}
       <header className="mobile-top-header">
         <div className="mobile-brand">
-          <div className="brand-logo-sm" style={{ background: accentColor }}>MW</div>
+          <div className="brand-logo-sm" style={{ background: accentColor }}>YW</div>
           <div>
-            <h2 className="mobile-brand-title">Mentalweg</h2>
+            <h2 className="mobile-brand-title">YerasWEg</h2>
             <span className="mobile-brand-badge">Clinical CMS</span>
           </div>
         </div>
         <div className="mobile-header-actions">
+          <Link
+            to="/intake"
+            className="mobile-quick-intake-btn"
+            title="Register New Patient"
+          >
+            <UserPlus className="w-3.5 h-3.5 mr-1" />
+            <span>+ Patient</span>
+          </Link>
           {canInstall && (
             <button
               type="button"
@@ -160,21 +216,20 @@ function Navigation() {
         </div>
       </header>
 
-      {/* Mobile Phone Bottom Navigation Bar */}
+      {/* Mobile Phone Bottom Navigation Bar: Streamlined into 4 ergonomic hubs */}
       <nav className="mobile-bottom-nav">
-        {navItems.map(item => {
-          const Icon = item.icon;
-          const active = location.pathname === item.path;
+        {mobileNavTabs.map(tab => {
+          const Icon = tab.icon;
           return (
             <Link
-              key={item.path}
-              to={item.path}
-              className={`mobile-nav-tab ${active ? 'active' : ''}`}
+              key={tab.path}
+              to={tab.path}
+              className={`mobile-nav-tab ${tab.isActive ? 'active' : ''}`}
               style={{ position: 'relative' }}
             >
               <div style={{ position: 'relative', display: 'inline-block' }}>
                 <Icon className="w-5 h-5 mb-1" />
-                {Boolean(item.badge && item.badge > 0) && (
+                {Boolean(tab.badge && tab.badge > 0) && (
                   <span style={{
                     position: 'absolute',
                     top: '-4px',
@@ -191,11 +246,11 @@ function Navigation() {
                     justifyContent: 'center',
                     lineHeight: 1
                   }}>
-                    {item.badge}
+                    {tab.badge}
                   </span>
                 )}
               </div>
-              <span>{item.label}</span>
+              <span>{tab.label}</span>
             </Link>
           );
         })}
@@ -207,7 +262,7 @@ function Navigation() {
 export default function App() {
   return (
     <ThemeProvider>
-      <BrowserRouter basename="/admin">
+      <BrowserRouter basename="/adminme">
         <div className="app-layout">
           <Navigation />
           <main className="main-content">

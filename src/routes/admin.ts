@@ -15,7 +15,7 @@ import {
   materialsTable
 } from '../db/schema';
 import { eq, and, ne, gte, lt, lte, desc, isNull, sql } from 'drizzle-orm';
-import { getSettings, updateSettings } from '../services/settings.service';
+import { getSettings, updateSettings, normalizeVerifierBaseUrl } from '../services/settings.service';
 import { sanitizeText, sanitizeEmail, normalizeEthiopianPhone, calculatePaymentTiming } from '../utils/sanitize';
 import { sendEmail, sendPatientApprovalEmail } from '../services/email.service';
 import { verifyReceipt } from '../services/verifier.service';
@@ -49,8 +49,10 @@ export async function adminRoutes(app: FastifyInstance) {
   app.post('/api/admin/verifier/test', async (req, reply) => {
     const { baseUrl, apiKey } = (req.body as any) || {};
     const settings = await getSettings().catch(() => null);
-    const targetUrl = (baseUrl || settings?.verifierBaseUrl || env.VERIFIER_BASE_URL || 'https://verifier.senaycreatives.org').replace(/\/+$/, '');
-    const key = (apiKey !== undefined ? apiKey : (settings?.verifierApiKey || env.VERIFIER_API_KEY || '')).trim();
+    const targetUrl = normalizeVerifierBaseUrl(baseUrl || settings?.verifierBaseUrl || env.VERIFIER_BASE_URL || 'https://verifier.senaycreatives.com');
+    const key = (typeof apiKey === 'string' && apiKey.trim()
+      ? apiKey
+      : (settings?.verifierApiKey || env.VERIFIER_API_KEY || '')).trim();
 
     const start = performance.now();
     try {
@@ -570,6 +572,15 @@ export async function adminRoutes(app: FastifyInstance) {
     const params = paramsSchema.safeParse(req.params);
     if (!params.success) return reply.status(400).send({ error: 'Invalid request' });
 
+    const bodySchema = z.object({
+      html: z.string().optional(),
+      reference: z.string().optional(),
+      provider: z.string().optional(),
+      suffix: z.string().optional(),
+    }).optional();
+    const parsedBody = bodySchema.safeParse(req.body);
+    const bodyData = parsedBody.success && parsedBody.data ? parsedBody.data : {};
+
     const paymentId = params.data.id;
     const [row] = db.select({
       payment: paymentsTable,
@@ -584,19 +595,24 @@ export async function adminRoutes(app: FastifyInstance) {
 
     if (!row) return reply.status(404).send({ error: 'Payment not found' });
 
+    const effectiveProvider = (bodyData.provider || row.payment.provider).trim();
+    const effectiveReference = (bodyData.reference || row.payment.reference).trim();
+
     const settings = await getSettings();
-    const currentAccount = (settings.paymentAccounts || []).find(a => a.provider.toLowerCase() === row.payment.provider.toLowerCase());
+    const currentAccount = (settings.paymentAccounts || []).find(a => a.provider.toLowerCase() === effectiveProvider.toLowerCase());
     const accountDigits = currentAccount?.accountNumber ? currentAccount.accountNumber.replace(/\D/g, '') : '';
-    const suffix = row.payment.provider.toLowerCase() === 'cbe' ? accountDigits.slice(-8) : accountDigits.slice(-5);
+    const defaultSuffix = effectiveProvider.toLowerCase() === 'cbe' ? accountDigits.slice(-8) : accountDigits.slice(-5);
+    const suffix = bodyData.suffix?.trim() || defaultSuffix;
 
     let verifyRes;
     try {
-      verifyRes = await verifyReceipt(row.payment.provider, row.payment.reference, {
+      verifyRes = await verifyReceipt(effectiveProvider, effectiveReference, {
         screenshotPath: row.payment.screenshotPath || undefined,
         suffix: suffix || undefined,
         phoneNumber: row.client?.phoneE164,
         receiverAccount: currentAccount?.accountNumber,
         receiverName: currentAccount?.holderName,
+        html: bodyData.html,
       });
     } catch (e: any) {
       return reply.status(500).send({ error: e.message || 'Verifier service request failed' });
@@ -605,13 +621,16 @@ export async function adminRoutes(app: FastifyInstance) {
     if (!verifyRes.verified) {
       return reply.status(422).send({
         verified: false,
-        message: 'Verifier did not confirm transaction: ' + (verifyRes.error || 'Slip/reference unverified'),
+        code: verifyRes.code,
+        provider: verifyRes.provider,
+        message: verifyRes.error || 'Verifier did not confirm transaction automatically.',
+        clientBounce: verifyRes.clientBounce,
         raw: verifyRes.raw,
       });
     }
 
     // Extract transaction number, date, and verified money
-    const txNumber = (verifyRes.transactionNumber || row.payment.reference).trim();
+    const txNumber = (verifyRes.transactionNumber || effectiveReference).trim();
     const txDate = verifyRes.date ? new Date(verifyRes.date) : (row.payment.paidAt || new Date());
     const verifiedAmountCents = typeof verifyRes.amountCents === 'number' ? verifyRes.amountCents : row.payment.amountCents;
     const receiverAccount = verifyRes.receiverAccount || currentAccount?.accountNumber || row.payment.receiverAccount;
@@ -1007,7 +1026,7 @@ export async function adminRoutes(app: FastifyInstance) {
 
     const { session, client } = row;
     const settings = await getSettings();
-    const practiceName = settings.practiceName || 'Mentalweg Practice';
+    const practiceName = settings.practiceName || 'YerasWEg Practice';
     const location = settings.locationText || 'Bulgaria area, near African Union, Addis Ababa';
 
     const sessionDate = new Date(session.startUtc);
@@ -1333,7 +1352,8 @@ export async function adminRoutes(app: FastifyInstance) {
 
     const { fileBase64, fileName } = parsed.data;
     try {
-      let ext = 'pdf';
+      const nameExt = path.extname(fileName).replace('.', '').toLowerCase();
+      let ext = nameExt || 'pdf';
       let base64Data = fileBase64;
 
       const dataUriMatch = fileBase64.match(/^data:([^;]+);base64,(.+)$/);
@@ -1341,15 +1361,13 @@ export async function adminRoutes(app: FastifyInstance) {
         const mime = dataUriMatch[1].toLowerCase();
         base64Data = dataUriMatch[2];
         if (mime.includes('pdf')) ext = 'pdf';
-        else if (mime.includes('word') || mime.includes('docx')) ext = 'docx';
-        else if (mime.includes('doc')) ext = 'doc';
+        else if (mime.includes('wordprocessingml') || mime.includes('docx')) ext = 'docx';
+        else if (mime.includes('msword')) ext = 'doc';
         else if (mime.includes('png')) ext = 'png';
         else if (mime.includes('jpeg') || mime.includes('jpg')) ext = 'jpg';
         else if (mime.includes('webp')) ext = 'webp';
-        else if (mime.includes('text') || mime.includes('plain')) ext = 'txt';
-      } else {
-        const nameExt = path.extname(fileName).replace('.', '').toLowerCase();
-        if (nameExt) ext = nameExt;
+        else if (mime.includes('csv')) ext = 'csv';
+        else if (mime.includes('text/plain')) ext = 'txt';
       }
 
       const buffer = Buffer.from(base64Data, 'base64');
@@ -1553,5 +1571,88 @@ export async function adminRoutes(app: FastifyInstance) {
 
     db.delete(materialsTable).where(eq(materialsTable.id, params.data.id)).run();
     return { success: true };
+  });
+
+  // 19. Dynamic Workshops & Training Posters Management
+  app.get('/api/admin/workshops', async () => {
+    const settings = await getSettings();
+    return settings.trainingPosters || [];
+  });
+
+  app.post('/api/admin/workshops', async (req, reply) => {
+    const schema = z.object({
+      title: z.string().min(1),
+      date: z.string().min(1),
+      category: z.enum(['latest', 'previous']).default('latest'),
+      imageUrl: z.string().min(1),
+      description: z.string().default(''),
+    });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ error: 'Title, date, and image URL are required' });
+    }
+
+    const settings = await getSettings();
+    const newWorkshop = {
+      id: `poster-${Date.now()}`,
+      title: sanitizeText(parsed.data.title),
+      date: sanitizeText(parsed.data.date),
+      category: parsed.data.category,
+      imageUrl: parsed.data.imageUrl.trim(),
+      description: sanitizeText(parsed.data.description),
+    };
+
+    const updated = await updateSettings({
+      trainingPosters: [newWorkshop, ...(settings.trainingPosters || [])],
+    });
+    return { workshop: newWorkshop, workshops: updated.trainingPosters };
+  });
+
+  app.put('/api/admin/workshops/:id', async (req, reply) => {
+    const paramsSchema = z.object({ id: z.string().min(1) });
+    const params = paramsSchema.safeParse(req.params);
+    if (!params.success) return reply.status(400).send({ error: 'Invalid workshop ID' });
+
+    const schema = z.object({
+      title: z.string().min(1).optional(),
+      date: z.string().min(1).optional(),
+      category: z.enum(['latest', 'previous']).optional(),
+      imageUrl: z.string().min(1).optional(),
+      description: z.string().optional(),
+    });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return reply.status(400).send({ error: 'Invalid workshop update data' });
+
+    const settings = await getSettings();
+    const list = settings.trainingPosters || [];
+    const idx = list.findIndex(w => w.id === params.data.id);
+    if (idx === -1) return reply.status(404).send({ error: 'Workshop not found' });
+
+    const updatedItem = {
+      ...list[idx],
+      ...(parsed.data.title !== undefined ? { title: sanitizeText(parsed.data.title) } : {}),
+      ...(parsed.data.date !== undefined ? { date: sanitizeText(parsed.data.date) } : {}),
+      ...(parsed.data.category !== undefined ? { category: parsed.data.category } : {}),
+      ...(parsed.data.imageUrl !== undefined ? { imageUrl: parsed.data.imageUrl.trim() } : {}),
+      ...(parsed.data.description !== undefined ? { description: sanitizeText(parsed.data.description) } : {}),
+    };
+
+    const nextList = [...list];
+    nextList[idx] = updatedItem;
+    const updated = await updateSettings({ trainingPosters: nextList });
+    return { workshop: updatedItem, workshops: updated.trainingPosters };
+  });
+
+  app.delete('/api/admin/workshops/:id', async (req, reply) => {
+    const paramsSchema = z.object({ id: z.string().min(1) });
+    const params = paramsSchema.safeParse(req.params);
+    if (!params.success) return reply.status(400).send({ error: 'Invalid workshop ID' });
+
+    const settings = await getSettings();
+    const nextList = (settings.trainingPosters || []).filter(w => w.id !== params.data.id);
+    const updated = await updateSettings({ trainingPosters: nextList });
+    return { success: true, workshops: updated.trainingPosters };
   });
 }

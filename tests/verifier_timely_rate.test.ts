@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { db } from '../src/db';
 import { sessionsTable, paymentsTable, clientsTable, settingsTable } from '../src/db/schema';
 import { getSettings } from '../src/services/settings.service';
-import { verifyReceipt } from '../src/services/verifier.service';
+import { verifyReceipt, parseEthiopianReceiptDate } from '../src/services/verifier.service';
 import { checkDuplicateOrNearReference, calculatePaymentTiming } from '../src/utils/sanitize';
 import { eq, and } from 'drizzle-orm';
 
@@ -198,5 +198,81 @@ describe('Payment Verifier & Timely Rate Verification Flow', () => {
     // 4. Formatted date is populated
     expect(timing1.receiptDateFormatted).toBeDefined();
     expect(timing1.receiptDate).toBe(fifteenMinsAgo.toISOString());
+  });
+
+  it('parses Ethiopian DD-MM-YYYY HH:MM:SS timestamps in EAT (+03:00) without month/day swap', () => {
+    const parsed = parseEthiopianReceiptDate('07-12-2026 15:10:11');
+    expect(parsed).not.toBeNull();
+    expect(parsed!.toISOString()).toBe('2026-12-07T12:10:11.000Z');
+  });
+
+  it('routes FT references via /verify with CBE 8-digit suffix, normalizes .org -> .com, and preserves errors', async () => {
+    db.delete(settingsTable).run();
+    db.insert(settingsTable).values({
+      data: {
+        verifierBaseUrl: 'https://verifier.senaycreatives.org',
+        verifierApiKey: 'sn_live_test_key',
+        paymentAccounts: [
+          { id: 'acc-1', provider: 'telebirr', accountNumber: '0911234567', holderName: 'Dr. Hana Almaz', active: true },
+          { id: 'acc-2', provider: 'cbe', accountNumber: '1000234567891', holderName: 'Dr. Hana Almaz', active: true },
+        ],
+      },
+    }).run();
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({
+        success: true,
+        provider: 'CBE',
+        data: {
+          receiptNo: 'FT26248NF4T4',
+          amount: 300,
+          receiverAccount: '1000234567891',
+          receiverName: 'Dr. Hana Almaz',
+          paymentDate: '07-12-2026 15:10:11',
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    );
+
+    const res = await verifyReceipt('telebirr', 'FT26248NF4T4', {
+      suffix: '34567',
+      phoneNumber: '+251954956260',
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [calledUrl, calledInit] = fetchSpy.mock.calls[0];
+    expect(calledUrl).toBe('https://verifier.senaycreatives.com/verify');
+    expect((calledInit?.headers as Record<string, string>)['x-api-key']).toBe('sn_live_test_key');
+    const sentBody = JSON.parse(String(calledInit?.body));
+    expect(sentBody.suffix).toBe('34567891');
+    expect(sentBody.accountSuffix).toBe('34567891');
+
+    expect(res.verified).toBe(true);
+    expect(res.amountCents).toBe(30000);
+    expect(res.transactionNumber).toBe('FT26248NF4T4');
+    expect(res.date).toBe('2026-12-07T12:10:11.000Z');
+
+    // Verify error and clientBounce preservation on GEO_BLOCKED
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify({
+        success: false,
+        code: 'GEO_BLOCKED',
+        provider: 'TELEBIRR',
+        error: 'Could not reach Ethio Telecom receipt portal.',
+        clientBounce: {
+          required: true,
+          targetUrl: 'https://transactioninfo.ethiotelecom.et/receipt/DL768S2IVE',
+          bounceEndpoint: '/verify-telebirr',
+          payloadTemplate: { reference: 'DL768S2IVE', html: '<RAW_HTML>' },
+        },
+      }), { status: 502, headers: { 'Content-Type': 'application/json' } })
+    ).mockRejectedValueOnce(new Error('timeout'));
+
+    const blockedRes = await verifyReceipt('telebirr', 'DL768S2IVE');
+    expect(blockedRes.verified).toBe(false);
+    expect(blockedRes.code).toBe('GEO_BLOCKED');
+    expect(blockedRes.error).toContain('Ethio Telecom');
+    expect(blockedRes.clientBounce?.targetUrl).toBe('https://transactioninfo.ethiotelecom.et/receipt/DL768S2IVE');
+
+    fetchSpy.mockRestore();
   });
 });

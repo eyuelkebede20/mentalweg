@@ -43,9 +43,9 @@
       <circle cx="0" cy="0" r="2" fill="#ffffff"/>
     </g>
 
-    <!-- MW Monogram -->
+    <!-- YW Monogram -->
     <g fill="#ffffff" font-family="'Inter', system-ui, -apple-system, sans-serif" font-weight="800">
-      <text x="256" y="276" font-size="94" letter-spacing="4" text-anchor="middle">MW</text>
+      <text x="256" y="276" font-size="94" letter-spacing="4" text-anchor="middle">YW</text>
     </g>
 
     <!-- CMS Badge Pill -->

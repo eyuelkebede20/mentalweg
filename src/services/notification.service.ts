@@ -8,11 +8,11 @@ try {
   const privateKey = process.env.VAPID_PRIVATE_KEY;
   
   if (publicKey && privateKey) {
-    webpush.setVapidDetails('mailto:admin@mentalweg.et', publicKey, privateKey);
+    webpush.setVapidDetails('mailto:admin@yerasweg.et', publicKey, privateKey);
   } else {
     // Generate valid development keys
     const generated = webpush.generateVAPIDKeys();
-    webpush.setVapidDetails('mailto:admin@mentalweg.et', generated.publicKey, generated.privateKey);
+    webpush.setVapidDetails('mailto:admin@yerasweg.et', generated.publicKey, generated.privateKey);
   }
 } catch (err) {
   console.warn('Warning: Web Push VAPID setup skipped:', err);

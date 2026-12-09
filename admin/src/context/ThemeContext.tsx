@@ -62,6 +62,10 @@ function applyAccentPalette(hex: string, isDark: boolean) {
   if (!rgb) return;
   const { r, g, b } = rgb;
   const root = document.documentElement;
+  const metaTheme = document.querySelector("meta[name='theme-color']") as HTMLMetaElement | null;
+  if (metaTheme) {
+    metaTheme.content = isDark ? '#101513' : hex;
+  }
 
   if (isDark) {
     // In dark mode: ensure accent is sufficiently bright against dark backgrounds
@@ -75,11 +79,16 @@ function applyAccentPalette(hex: string, isDark: boolean) {
       displayHex = `rgb(${lr}, ${lg}, ${lb})`;
     }
 
+    const tr = Math.min(255, Math.round(r * 0.25 + 190));
+    const tg = Math.min(255, Math.round(g * 0.25 + 190));
+    const tb = Math.min(255, Math.round(b * 0.25 + 190));
+
     root.style.setProperty('--acc', displayHex);
     root.style.setProperty('--acc-hover', `rgba(${r}, ${g}, ${b}, 0.85)`);
     root.style.setProperty('--accbg', `rgba(${r}, ${g}, ${b}, 0.22)`);
-    root.style.setProperty('--acct', '#e8f5f0');
+    root.style.setProperty('--acct', `rgb(${tr}, ${tg}, ${tb})`);
     root.style.setProperty('--acc-glow', `rgba(${r}, ${g}, ${b}, 0.35)`);
+    root.style.setProperty('--acc-rgb', `${r}, ${g}, ${b}`);
   } else {
     // In light mode: ensure accent is sufficiently deep against light surfaces
     root.style.setProperty('--acc', hex);
@@ -87,6 +96,7 @@ function applyAccentPalette(hex: string, isDark: boolean) {
     root.style.setProperty('--accbg', `rgba(${r}, ${g}, ${b}, 0.12)`);
     root.style.setProperty('--acct', `rgb(${Math.max(0, Math.round(r * 0.5))}, ${Math.max(0, Math.round(g * 0.5))}, ${Math.max(0, Math.round(b * 0.5))})`);
     root.style.setProperty('--acc-glow', `rgba(${r}, ${g}, ${b}, 0.2)`);
+    root.style.setProperty('--acc-rgb', `${r}, ${g}, ${b}`);
   }
 
   // FullCalendar integration variables

@@ -211,6 +211,7 @@ export default function TodayPage() {
       const res = await fetch(`/api/admin/payments/${paymentId}/confirm`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
       });
       if (res.ok) {
         showToast('Payment confirmed and booking finalized!');

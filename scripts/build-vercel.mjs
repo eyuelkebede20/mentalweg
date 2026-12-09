@@ -27,12 +27,12 @@ if (fs.existsSync(publicAppDist)) {
   process.exit(1);
 }
 
-// 2. Copy admin/dist to dist/client/admin (/admin/)
-const adminTarget = path.join(clientDist, 'admin');
+// 2. Copy admin/dist to dist/client/adminme (/adminme/)
+const adminTarget = path.join(clientDist, 'adminme');
 if (fs.existsSync(adminDist)) {
   fs.mkdirSync(adminTarget, { recursive: true });
   fs.cpSync(adminDist, adminTarget, { recursive: true });
-  console.log('✓ Copied admin/dist -> dist/client/admin');
+  console.log('✓ Copied admin/dist -> dist/client/adminme');
 } else {
   console.error('Error: admin/dist does not exist. Run "npm run build --prefix admin" first.');
   process.exit(1);

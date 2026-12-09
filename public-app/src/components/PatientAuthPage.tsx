@@ -270,14 +270,14 @@ export default function PatientAuthPage({
             <ShieldCheck className="w-6 h-6" />
           </div>
           <h1 style={{ fontSize: '22px', margin: '0 0 6px', color: 'var(--ink)', fontWeight: 700 }}>
-            {mode === 'login' && 'Patient Portal Login'}
-            {mode === 'signup' && 'Register Patient Account'}
-            {mode === 'forgot' && 'Reset Portal Password'}
+            {mode === 'login' && 'Client Login'}
+            {mode === 'signup' && 'Register Client Profile'}
+            {mode === 'forgot' && 'Reset Password'}
             {mode === 'reset' && 'Set New Password'}
           </h1>
           <p style={{ margin: 0, fontSize: '13px', color: 'var(--mut)', lineHeight: 1.4 }}>
-            {mode === 'login' && 'Sign in to review appointments, book additional sessions, and manage your calendar.'}
-            {mode === 'signup' && 'Create your confidential patient profile. Registrations are approved by Dr. Hana.'}
+            {mode === 'login' && 'Sign in to review your appointments, consultation schedule, and messages.'}
+            {mode === 'signup' && 'Create your confidential client profile. Registrations are approved by Dr. Hana.'}
             {mode === 'forgot' && 'Enter your registered email address to receive a secure password reset link.'}
             {mode === 'reset' && 'Enter and confirm your new secure password.'}
           </p>

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import LandingPage from './LandingPage';
+import LandingPage, { type PublicPage } from './LandingPage';
 import TimeConventionPicker from './components/TimeConventionPicker';
 import CalendarTimelinePicker from './components/CalendarTimelinePicker';
 import BookingPaymentForm from './components/BookingPaymentForm';
@@ -9,11 +9,28 @@ import ClientPortal from './components/ClientPortal';
 import PatientAuthPage from './components/PatientAuthPage';
 import PatientDashboard from './components/PatientDashboard';
 import { type TimeConvention, getStoredTimeConvention, setStoredTimeConvention } from './utils/ethiopianTime';
+import { applyPublicAccentPalette } from './utils/themePalette';
 import { Clock, Globe, ArrowLeft, Check, Moon, Sun } from 'lucide-react';
 import './LandingPage.css';
 
+const getInitialPage = (): PublicPage => {
+  if (typeof window === 'undefined') return 'sanctuary';
+  const path = window.location.pathname.toLowerCase();
+  if (path.startsWith('/workshops')) return 'workshops';
+  if (path.startsWith('/articles') || path.startsWith('/insights') || path.startsWith('/blog')) return 'articles';
+  if (path.startsWith('/resources') || path.startsWith('/materials') || path.startsWith('/tools')) return 'resources';
+  return 'sanctuary';
+};
+
+const getInitialStep = (): number => {
+  if (typeof window === 'undefined') return 0;
+  if (window.location.pathname.startsWith('/book')) return 1;
+  return 0;
+};
+
 export default function App() {
-  const [step, setStep] = useState<number>(0);
+  const [currentPage, setCurrentPage] = useState<PublicPage>(() => getInitialPage());
+  const [step, setStep] = useState<number>(() => getInitialStep());
   const [timeConvention, setTimeConvention] = useState<TimeConvention>(() => getStoredTimeConvention());
   const [isConventionModalOpen, setIsConventionModalOpen] = useState<boolean>(false);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -28,24 +45,24 @@ export default function App() {
     localStorage.setItem('theme', theme);
   }, [theme]);
 
-  // Immediate unregister & redirect if public-app bundle loads on /admin or /amdin
+  // Immediate unregister & reload if public-app service worker intercepted /adminme
   const isNavigatingToAdmin = typeof window !== 'undefined' && (
-    window.location.pathname.startsWith('/admin') || window.location.pathname.startsWith('/amdin')
+    window.location.pathname.startsWith('/adminme')
   );
 
   useEffect(() => {
     if (isNavigatingToAdmin) {
+      const targetUrl = window.location.pathname === '/adminme' ? '/adminme/' : window.location.pathname;
       if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.getRegistrations().then(regs => {
-          for (const reg of regs) {
-            reg.unregister();
-          }
+        navigator.serviceWorker.getRegistrations().then(async regs => {
+          await Promise.all(regs.map(reg => reg.unregister()));
+          window.location.replace(targetUrl);
+        }).catch(() => {
+          window.location.replace(targetUrl);
         });
+      } else {
+        window.location.replace(targetUrl);
       }
-      const raw = window.location.pathname;
-      const target = raw.replace(/^\/amdin/, '/admin');
-      const finalUrl = target === '/admin' ? '/admin/' : target;
-      window.location.replace(finalUrl);
     }
   }, [isNavigatingToAdmin]);
 
@@ -53,20 +70,35 @@ export default function App() {
     setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
   };
 
-  const [config, setConfig] = useState<any>({
-    practiceName: 'Mentalweg',
+  const [config, setConfig] = useState<any>(() => ({
+    practiceName: 'YerasWEg Psychology Practice',
+    practitionerName: 'Dr. Hana Almaz',
+    practitionerCredentials: 'Licensed Clinical Psychologist',
+    practitionerImageUrl: '',
+    accentColor: (typeof window !== 'undefined' && localStorage.getItem('yw_public_accent')) || '#214335',
     quote: 'Healing begins when we find a space to speak without fear of judgment.',
     quoteAuthor: 'Dr. Hana Almaz, Clinical Psychologist',
     bio: 'A dedicated, confidential therapeutic practice providing compassionate clinical care and psychoeducation in Addis Ababa.',
     locationText: 'Bulgaria area, near the African Union, Addis Ababa',
+    contactPhone: '',
+    contactEmail: '',
+    googleMapsUrl: '',
     shiftStart: '09:00',
     shiftEnd: '17:00',
+    workingHours: {},
+    durationsOffered: [60],
     hourlyRateEtb: 1200,
     schedulingFeePercent: 25,
     feeEtb: 300,
+    rescheduleLeadTimeDays: 7,
+    cancellationPolicyText: '',
     trainingPosters: [],
     paymentAccounts: [],
-  });
+  }));
+
+  useEffect(() => {
+    applyPublicAccentPalette(config.accentColor, theme === 'dark');
+  }, [config.accentColor, theme]);
 
   const [selectedSlot, setSelectedSlot] = useState<any | null>(null);
   const [bookingResult, setBookingResult] = useState<any | null>(null);
@@ -82,10 +114,11 @@ export default function App() {
 
   const [verifiedToken, setVerifiedToken] = useState<string | null>(getVerifiedToken);
 
-  // Patient Portal detection: /patient, /patient/login, /patient/signup, /patient/reset, /portal, /login, /signin, /signup
+  // Hidden Client Portal detection: /client, /client/login, /portal, /patient, /login, /signin, /signup
   const isPatientPath = typeof window !== 'undefined' && (
-    window.location.pathname.startsWith('/patient') ||
+    window.location.pathname.startsWith('/client') ||
     window.location.pathname.startsWith('/portal') ||
+    window.location.pathname.startsWith('/patient') ||
     window.location.pathname.startsWith('/login') ||
     window.location.pathname.startsWith('/signin') ||
     window.location.pathname.startsWith('/signup')
@@ -110,35 +143,54 @@ export default function App() {
       .finally(() => setCheckingPatientAuth(false));
   }, []);
 
-  // Sync patientView if navigated via popstate (browser back/forward)
+  // Sync patientView & routes if navigated via popstate (browser back/forward)
   useEffect(() => {
     const handlePopState = () => {
+      const rawPath = window.location.pathname.toLowerCase();
       const isPatient = (
-        window.location.pathname.startsWith('/patient') ||
-        window.location.pathname.startsWith('/portal') ||
-        window.location.pathname.startsWith('/login') ||
-        window.location.pathname.startsWith('/signin') ||
-        window.location.pathname.startsWith('/signup')
+        rawPath.startsWith('/client') ||
+        rawPath.startsWith('/portal') ||
+        rawPath.startsWith('/patient') ||
+        rawPath.startsWith('/login') ||
+        rawPath.startsWith('/signin') ||
+        rawPath.startsWith('/signup')
       );
       setPatientView(isPatient);
       setVerifiedToken(getVerifiedToken());
+
+      if (!isPatient && !getVerifiedToken()) {
+        if (rawPath.startsWith('/book')) {
+          setStep(1);
+        } else {
+          setStep(0);
+          if (rawPath.startsWith('/workshops')) setCurrentPage('workshops');
+          else if (rawPath.startsWith('/articles') || rawPath.startsWith('/insights') || rawPath.startsWith('/blog')) setCurrentPage('articles');
+          else if (rawPath.startsWith('/resources') || rawPath.startsWith('/materials') || rawPath.startsWith('/tools')) setCurrentPage('resources');
+          else setCurrentPage('sanctuary');
+        }
+      }
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  const handleOpenLogin = () => {
+  const handleNavigatePage = (page: PublicPage) => {
+    setStep(0);
+    setCurrentPage(page);
     if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', '/patient/login');
+      const targetPath = page === 'sanctuary' ? '/' : `/${page}`;
+      window.history.pushState({}, '', targetPath);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-    setPatientView(true);
   };
 
-  const handleOpenPortal = () => {
+  const handleBackToSanctuary = () => {
     if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', '/patient');
+      window.history.pushState({}, '', '/');
     }
-    setPatientView(true);
+    setStep(0);
+    setCurrentPage('sanctuary');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const getPatientMode = (): 'login' | 'signup' | 'forgot' | 'reset' => {
@@ -177,10 +229,9 @@ export default function App() {
             link.href = data.iconUrl.startsWith('/') ? data.iconUrl : `/${data.iconUrl}`;
           }
 
-          // Apply accentColor if specified without clobbering theme text tokens like --forest-800
           if (data.accentColor) {
-            document.documentElement.style.setProperty('--primary', data.accentColor);
-            document.documentElement.style.setProperty('--btn-forest-top', data.accentColor);
+            localStorage.setItem('yw_public_accent', data.accentColor);
+            applyPublicAccentPalette(data.accentColor, theme === 'dark');
           }
         }
       })
@@ -203,6 +254,9 @@ export default function App() {
   };
 
   const handleStartBooking = () => {
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', '/book');
+    }
     setStep(1); // Step 1: Choose time convention
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -210,7 +264,7 @@ export default function App() {
   if (isNavigatingToAdmin) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', background: 'var(--sand-50, #fbfaf8)', color: 'var(--forest-900, #14241e)', fontFamily: 'sans-serif' }}>
-        <p style={{ fontSize: '1.05rem', fontWeight: 600 }}>Opening Mental Weg Clinical Admin...</p>
+        <p style={{ fontSize: '1.05rem', fontWeight: 600 }}>Opening YerasWEg Clinical Admin...</p>
       </div>
     );
   }
@@ -300,16 +354,15 @@ export default function App() {
         </div>
       )}
 
-      {/* STEP 0: LANDING PAGE */}
+      {/* STEP 0: DEDICATED SANCTUARY PAGES */}
       {step === 0 && (
         <LandingPage
           config={config}
           onBook={handleStartBooking}
           theme={theme}
           onToggleTheme={toggleTheme}
-          patientUser={patientUser}
-          onOpenLogin={handleOpenLogin}
-          onOpenPortal={handleOpenPortal}
+          currentPage={currentPage}
+          onNavigatePage={handleNavigatePage}
         />
       )}
 
@@ -320,10 +373,7 @@ export default function App() {
           <header className="walkthrough-navbar">
             <div
               className="walkthrough-brand"
-              onClick={() => {
-                setStep(0);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
+              onClick={handleBackToSanctuary}
               role="button"
               tabIndex={0}
               title="Return to Practice Sanctuary"
@@ -348,10 +398,12 @@ export default function App() {
                 className="brand-emblem brand-emblem-fallback"
                 style={{ display: config.iconUrl ? 'none' : 'flex' }}
               >
-                {config.practiceName ? config.practiceName.trim().slice(0, 2).toUpperCase() : 'MW'}
+                {config.practiceName && !config.practiceName.trim().toLowerCase().startsWith('yerasweg')
+                  ? config.practiceName.trim().slice(0, 2).toUpperCase()
+                  : 'YW'}
               </div>
               <div className="brand-text">
-                <span className="brand-name">{config.practiceName || 'Mentalweg'}</span>
+                <span className="brand-name">{config.practiceName || 'YerasWEg'}</span>
                 <span className="brand-sub">Addis Ababa · In-Person Therapy</span>
               </div>
             </div>
@@ -430,10 +482,7 @@ export default function App() {
               <button
                 type="button"
                 className="nav-exit-sanctuary-btn"
-                onClick={() => {
-                  setStep(0);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
+                onClick={handleBackToSanctuary}
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Sanctuary</span>
@@ -448,7 +497,7 @@ export default function App() {
               <TimeConventionPicker
                 currentPref={timeConvention}
                 onSelect={handleSelectConvention}
-                onBack={() => setStep(0)}
+                onBack={handleBackToSanctuary}
               />
             )}
 
@@ -458,6 +507,7 @@ export default function App() {
                 timeConvention={timeConvention}
                 shiftStart={config.shiftStart || '09:00'}
                 shiftEnd={config.shiftEnd || '17:00'}
+                durationMin={config.durationsOffered?.[0] || 60}
                 selectedSlot={selectedSlot}
                 onSelectSlot={(slot) => setSelectedSlot(slot)}
                 onRemoveSlot={() => setSelectedSlot(null)}
@@ -486,10 +536,13 @@ export default function App() {
                 bookingResult={bookingResult}
                 timeConvention={timeConvention}
                 locationText={config.locationText || 'Bulgaria area, near African Union, Addis Ababa'}
+                practiceName={config.practiceName || 'YerasWEg Psychology Practice'}
+                practitionerName={config.practitionerName || 'Dr. Hana Almaz'}
+                durationMin={config.durationsOffered?.[0] || 60}
                 onDone={() => {
                   setSelectedSlot(null);
                   setBookingResult(null);
-                  setStep(0);
+                  handleBackToSanctuary();
                 }}
                 onOpenConventionModal={() => setIsConventionModalOpen(true)}
               />

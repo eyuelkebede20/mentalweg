@@ -15,7 +15,7 @@ if (!fs.existsSync(edgePath)) {
 }
 
 // 1. PUBLIC APP SVG
-// Serene sanctuary aesthetic: Eucalyptus deep green, warm gold sanctuary ring, refined MW monogram & sage branch
+// Serene sanctuary aesthetic: Eucalyptus deep green, warm gold sanctuary ring, refined YW monogram & sage branch
 function getPublicSvg(isMaskable = false) {
   const bgRadius = isMaskable ? 0 : 0; // maskable and regular both full bleed for crisp consistency
   return `
@@ -64,14 +64,14 @@ function getPublicSvg(isMaskable = false) {
     <path d="M 256 144 C 265 138, 276 138, 282 144 C 276 150, 265 150, 256 144 Z" fill="url(#leafGrad)" fill-opacity="0.85"/>
     <path d="M 256 144 C 247 138, 236 138, 230 144 C 236 150, 247 150, 256 144 Z" fill="url(#leafGrad)" fill-opacity="0.85"/>
 
-    <!-- MW Monogram -->
+    <!-- YW Monogram -->
     <g fill="#fcfaf7" font-family="'Cinzel', 'Playfair Display', Georgia, 'Times New Roman', serif" font-weight="700">
-      <text x="256" y="278" font-size="94" letter-spacing="4" text-anchor="middle">MW</text>
+      <text x="256" y="278" font-size="94" letter-spacing="4" text-anchor="middle">YW</text>
     </g>
 
     <!-- Subtitle: Sanctuary & Clinical Care -->
     <text x="256" y="340" fill="url(#goldGrad)" font-family="system-ui, -apple-system, sans-serif" font-size="19" font-weight="600" letter-spacing="7" text-anchor="middle">
-      MENTALWEG
+      YERASWEG
     </text>
     <text x="256" y="364" fill="#a7f3d0" fill-opacity="0.85" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="500" letter-spacing="4" text-anchor="middle">
       ADDIS ABABA
@@ -82,7 +82,7 @@ function getPublicSvg(isMaskable = false) {
 }
 
 // 2. ADMIN APP SVG
-// Clinical management portal: Deep obsidian slate, clinical emerald/sage cross & pulse dot, MW emblem & CMS badge
+// Clinical management portal: Deep obsidian slate, clinical emerald/sage cross & pulse dot, YW emblem & CMS badge
 function getAdminSvg(isMaskable = false) {
   const bgRadius = isMaskable ? 0 : 0;
   return `
@@ -131,9 +131,9 @@ function getAdminSvg(isMaskable = false) {
       <circle cx="0" cy="0" r="2" fill="#ffffff"/>
     </g>
 
-    <!-- MW Monogram -->
+    <!-- YW Monogram -->
     <g fill="#ffffff" font-family="'Inter', system-ui, -apple-system, sans-serif" font-weight="800">
-      <text x="256" y="276" font-size="94" letter-spacing="4" text-anchor="middle">MW</text>
+      <text x="256" y="276" font-size="94" letter-spacing="4" text-anchor="middle">YW</text>
     </g>
 
     <!-- CMS Badge Pill -->

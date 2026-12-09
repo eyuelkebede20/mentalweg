@@ -58,13 +58,17 @@ export function formatTimeSlot(
   const minsFormatted = utcMins.toString().padStart(2, '0');
 
   // Gregorian format (12h AM/PM)
+  const startTotalMin = eatHours * 60 + utcMins;
+  const endTotalMin = (startTotalMin + durationMin) % (24 * 60);
+  const endEatHours = Math.floor(endTotalMin / 60);
+  const endMinsFormatted = (endTotalMin % 60).toString().padStart(2, '0');
+
   const gregPeriod = eatHours >= 12 ? 'PM' : 'AM';
   const greg12H = eatHours % 12 === 0 ? 12 : eatHours % 12;
-  const gregEndHours = (eatHours + Math.floor(durationMin / 60)) % 24;
-  const gregEnd12H = gregEndHours % 12 === 0 ? 12 : gregEndHours % 12;
-  const gregEndPeriod = gregEndHours >= 12 ? 'PM' : 'AM';
+  const gregEnd12H = endEatHours % 12 === 0 ? 12 : endEatHours % 12;
+  const gregEndPeriod = endEatHours >= 12 ? 'PM' : 'AM';
 
-  const gregStr = `${greg12H}:${minsFormatted} ${gregPeriod} – ${gregEnd12H}:${minsFormatted} ${gregEndPeriod} (GMT+3)`;
+  const gregStr = `${greg12H}:${minsFormatted} ${gregPeriod} – ${gregEnd12H}:${endMinsFormatted} ${gregEndPeriod} (GMT+3)`;
 
   // Ethiopian Local Time
   // Hour starting from 6:00 AM
@@ -82,10 +86,10 @@ export function formatTimeSlot(
     ethPeriod = 'ሌሊት (Night)';
   }
 
-  let ethEndHour = (ethStartHour + Math.floor(durationMin / 60)) % 12;
+  let ethEndHour = (endEatHours - 6 + 24) % 12;
   if (ethEndHour === 0) ethEndHour = 12;
 
-  const ethStr = `${ethPeriod} ${ethStartHour}:${minsFormatted} – ${ethEndHour}:${minsFormatted}`;
+  const ethStr = `${ethPeriod} ${ethStartHour}:${minsFormatted} – ${ethEndHour}:${endMinsFormatted}`;
 
   if (convention === 'ethiopian') {
     return {
@@ -111,4 +115,76 @@ export function formatEthiopianCalendarDate(date: Date): string {
   } catch {
     return '';
   }
+}
+
+function format12HourClock(hhmm: string): string {
+  const [hRaw, mRaw] = hhmm.split(':').map(Number);
+  const h = Number.isFinite(hRaw) ? hRaw : 9;
+  const m = Number.isFinite(mRaw) ? mRaw : 0;
+  const period = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${m.toString().padStart(2, '0')} ${period}`;
+}
+
+function formatEthClockShort(hhmm: string): string {
+  const [hRaw, mRaw] = hhmm.split(':').map(Number);
+  const h = Number.isFinite(hRaw) ? hRaw : 9;
+  const m = Number.isFinite(mRaw) ? mRaw : 0;
+  let ethH = (h - 6 + 24) % 12;
+  if (ethH === 0) ethH = 12;
+  const period = h >= 6 && h < 12 ? 'ጥዋት' : h >= 12 && h < 18 ? 'ቀን' : h >= 18 ? 'ማታ' : 'ሌሊት';
+  return `${period} ${ethH}:${m.toString().padStart(2, '0')}`;
+}
+
+export interface WorkingHoursGroup {
+  daysLabel: string;
+  gregorianRange: string;
+  ethiopianRange: string;
+}
+
+export function formatWorkingHoursSummary(
+  workingHours?: Record<string, Array<{ start: string; end: string }>>,
+  fallbackStart = '09:00',
+  fallbackEnd = '17:00'
+): WorkingHoursGroup[] {
+  const dayOrder = [
+    { key: '1', short: 'Mon' },
+    { key: '2', short: 'Tue' },
+    { key: '3', short: 'Wed' },
+    { key: '4', short: 'Thu' },
+    { key: '5', short: 'Fri' },
+    { key: '6', short: 'Sat' },
+    { key: '0', short: 'Sun' },
+  ];
+
+  const activeEntries = dayOrder
+    .map(d => {
+      const slot = workingHours?.[d.key]?.[0];
+      return slot ? { ...d, start: slot.start, end: slot.end } : null;
+    })
+    .filter((x): x is { key: string; short: string; start: string; end: string } => Boolean(x));
+
+  if (activeEntries.length === 0) {
+    return [{
+      daysLabel: 'Mon – Sat',
+      gregorianRange: `${format12HourClock(fallbackStart)} – ${format12HourClock(fallbackEnd)}`,
+      ethiopianRange: `${formatEthClockShort(fallbackStart)} – ${formatEthClockShort(fallbackEnd)}`,
+    }];
+  }
+
+  const groups: Array<{ days: string[]; start: string; end: string }> = [];
+  for (const entry of activeEntries) {
+    const last = groups[groups.length - 1];
+    if (last && last.start === entry.start && last.end === entry.end) {
+      last.days.push(entry.short);
+    } else {
+      groups.push({ days: [entry.short], start: entry.start, end: entry.end });
+    }
+  }
+
+  return groups.map(g => ({
+    daysLabel: g.days.length > 2 ? `${g.days[0]} – ${g.days[g.days.length - 1]}` : g.days.join(', '),
+    gregorianRange: `${format12HourClock(g.start)} – ${format12HourClock(g.end)}`,
+    ethiopianRange: `${formatEthClockShort(g.start)} – ${formatEthClockShort(g.end)}`,
+  }));
 }

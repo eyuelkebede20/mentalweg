@@ -13,6 +13,16 @@ import path from 'path';
 import crypto from 'crypto';
 import { getUploadsDir } from '../utils/paths';
 
+function formatUnverifiedBookingError(verifyRes: any): string {
+  if (verifyRes?.code === 'GEO_BLOCKED') {
+    return 'Telebirr automatic lookup is blocked from the server (Ethio Telecom geo-restriction). Please upload a clear Telebirr receipt screenshot for manual verification.';
+  }
+  if (verifyRes?.error) {
+    return `${verifyRes.error} Please check your reference number or upload a clear receipt screenshot for manual verification.`;
+  }
+  return 'The payment reference could not be verified automatically by the banking system. Please upload a clear receipt screenshot for manual verification, or check your reference number.';
+}
+
 export async function publicRoutes(app: FastifyInstance) {
   
   // Public practice config for landing page & booking
@@ -24,13 +34,21 @@ export async function publicRoutes(app: FastifyInstance) {
     return {
       practiceName: settings.practiceName,
       iconUrl: settings.iconUrl,
+      practitionerName: settings.practitionerName || 'Dr. Hana Almaz',
+      practitionerCredentials: settings.practitionerCredentials || 'Licensed Clinical Psychologist',
+      practitionerImageUrl: settings.practitionerImageUrl || '',
       quote: settings.quote,
       quoteAuthor: settings.quoteAuthor,
       bio: settings.bio,
       locationText: settings.locationText,
+      contactPhone: settings.contactPhone || '',
+      contactEmail: settings.contactEmail || '',
+      googleMapsUrl: settings.googleMapsUrl || '',
       accentColor: settings.accentColor,
       shiftStart: settings.shiftStart,
       shiftEnd: settings.shiftEnd,
+      workingHours: settings.workingHours || {},
+      durationsOffered: settings.durationsOffered?.length ? settings.durationsOffered : [60],
       hourlyRateEtb: settings.hourlyRateEtb,
       schedulingFeePercent: settings.schedulingFeePercent,
       feeEtb: Math.round(settings.hourlyRateEtb * (settings.schedulingFeePercent / 100)),
@@ -134,6 +152,8 @@ export async function publicRoutes(app: FastifyInstance) {
     }
 
     // 4. Create Hold & Client
+    const settings = await getSettings();
+    const defaultDurationMin = settings.durationsOffered?.[0] || 60;
     const startDate = new Date(startUtc);
     let holdResult;
     try {
@@ -142,14 +162,13 @@ export async function publicRoutes(app: FastifyInstance) {
         phoneE164: normalizedPhone,
         email: cleanEmail,
         startUtc: startDate,
-        durationMin: 60, // Exactly 1 hour as requested
+        durationMin: defaultDurationMin,
       });
     } catch (err: any) {
       return reply.status(400).send({ error: err.message || 'The chosen slot is no longer available.' });
     }
 
     const { client, session } = holdResult;
-    const settings = await getSettings();
     const expectedCents = session.feeDueCents;
 
     const currentAccount = (settings.paymentAccounts || []).find(a => a.provider.toLowerCase() === provider.toLowerCase());
@@ -184,7 +203,8 @@ export async function publicRoutes(app: FastifyInstance) {
     if (!verifyRes.verified && !screenshotPath) {
       db.delete(sessionsTable).where(eq(sessionsTable.id, session.id)).run();
       return reply.status(400).send({
-        error: 'The payment reference could not be verified automatically by the banking system. Please upload a clear receipt screenshot for manual verification, or check your reference number.'
+        error: formatUnverifiedBookingError(verifyRes),
+        code: verifyRes.code,
       });
     }
 
@@ -361,7 +381,8 @@ export async function publicRoutes(app: FastifyInstance) {
 
     if (!verifyRes.verified && !screenshotPath) {
       return reply.status(400).send({
-        error: 'The payment reference could not be verified automatically by the banking system. Please upload a clear receipt screenshot for manual verification, or check your reference number.'
+        error: formatUnverifiedBookingError(verifyRes),
+        code: verifyRes.code,
       });
     }
 

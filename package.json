@@ -1,5 +1,5 @@
 {
-  "name": "mentalweg",
+  "name": "yerasweg",
   "version": "1.0.0",
   "scripts": {
     "start": "tsx src/server.ts",

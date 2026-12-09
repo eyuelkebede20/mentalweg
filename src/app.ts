@@ -63,10 +63,11 @@ export async function buildApp() {
     }
   });
 
-  // 1. Serve admin app (Must register /admin/ before root / to prevent prefix shadowing)
+  // 1. Serve admin app at obfuscated /adminme/ path (Must register before root / to prevent prefix shadowing)
   const adminDistCandidates = [
     path.join(__dirname, '../admin/dist'),
     path.join(__dirname, 'admin'),
+    path.join(__dirname, 'client/adminme'),
     path.join(__dirname, 'client/admin'),
     path.join(process.cwd(), 'admin/dist'),
   ];
@@ -74,24 +75,26 @@ export async function buildApp() {
   if (adminDist) {
     app.register(require('@fastify/static'), {
       root: adminDist,
-      prefix: '/admin/',
+      prefix: '/adminme/',
       decorateReply: false,
     });
   }
 
-  // 2. Redirects for /admin and common typo /amdin
-  app.get('/amdin', async (req, reply) => {
-    return reply.redirect('/admin/');
-  });
-  app.get('/amdin/', async (req, reply) => {
-    return reply.redirect('/admin/');
-  });
-  app.get('/amdin/*', async (req, reply) => {
-    const target = (req.raw.url || '').replace(/^\/amdin/, '/admin');
-    return reply.redirect(target.startsWith('/admin') ? target : '/admin/');
+  // 2. Canonical trailing slash for /adminme; do not expose or redirect legacy /admin or /amdin
+  app.get('/adminme', async (req, reply) => {
+    return reply.redirect('/adminme/');
   });
   app.get('/admin', async (req, reply) => {
-    return reply.redirect('/admin/');
+    return reply.status(404).send({ error: 'Not Found' });
+  });
+  app.get('/admin/*', async (req, reply) => {
+    return reply.status(404).send({ error: 'Not Found' });
+  });
+  app.get('/amdin', async (req, reply) => {
+    return reply.status(404).send({ error: 'Not Found' });
+  });
+  app.get('/amdin/*', async (req, reply) => {
+    return reply.status(404).send({ error: 'Not Found' });
   });
 
   // 3. Serve public app at root /
@@ -113,16 +116,16 @@ export async function buildApp() {
   app.setNotFoundHandler(async (req, reply) => {
     const url = req.raw.url || '';
 
-    // Handle common typo /amdin
-    if (url.startsWith('/amdin')) {
-      const target = url.replace(/^\/amdin/, '/admin');
-      return reply.redirect(target.startsWith('/admin') ? target : '/admin/');
+    // Do not expose or fallback /admin or /amdin to the admin portal
+    if (url === '/admin' || url.startsWith('/admin/') || url === '/amdin' || url.startsWith('/amdin/')) {
+      return reply.status(404).send({ error: 'Not Found' });
     }
 
-    if (url.startsWith('/admin')) {
+    if (url.startsWith('/adminme')) {
       const adminIndexCandidates = [
         path.join(__dirname, '../admin/dist/index.html'),
         path.join(__dirname, 'admin/index.html'),
+        path.join(__dirname, 'client/adminme/index.html'),
         path.join(__dirname, 'client/admin/index.html'),
         path.join(process.cwd(), 'admin/dist/index.html'),
       ];
@@ -132,7 +135,7 @@ export async function buildApp() {
         return fs.createReadStream(adminIndex);
       }
       return reply.status(503).send({
-        error: 'Admin application not built. Run "npm run build --prefix admin" or access the admin dev server at http://localhost:5174/admin/.'
+        error: 'Admin application not built. Run "npm run build --prefix admin" or access the admin dev server at http://localhost:5174/adminme/.'
       });
     }
 

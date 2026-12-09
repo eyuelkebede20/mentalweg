@@ -1,4 +1,4 @@
-name: Deploy MentalWeg to cPanel Shared Hosting
+name: Deploy YerasWEg to cPanel Shared Hosting
 
 on:
   push:
@@ -17,7 +17,7 @@ on:
         type: boolean
 
 concurrency:
-  group: deploy-mentalweg-cpanel
+  group: deploy-yerasweg-cpanel
   cancel-in-progress: true
 
 jobs:
@@ -38,7 +38,7 @@ jobs:
       - name: Install Dependencies
         run: npm ci
 
-      - name: Build & Package MentalWeg for CloudLinux
+      - name: Build & Package YerasWEg for CloudLinux
         run: node scripts/pack-cpanel.mjs
 
       - name: Deploy Staged Files via FTP / FTPS
@@ -50,8 +50,8 @@ jobs:
           port: ${{ secrets.FTP_PORT || 21 }}
           protocol: ${{ secrets.FTP_PROTOCOL || 'ftp' }}
           timeout: 180000
-          local-dir: ./dist-cpanel/mentalweg/
-          server-dir: ${{ secrets.FTP_SERVER_DIR || 'api/mentalweg/' }}
+          local-dir: ./dist-cpanel/yerasweg/
+          server-dir: ${{ secrets.FTP_SERVER_DIR || 'api/yerasweg/' }}
           state-name: .ftp-deploy-sync-state.json
           log-level: standard
           dry-run: ${{ inputs.dry_run || false }}
