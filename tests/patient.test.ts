@@ -1,8 +1,10 @@
-import { describe, it, expect, beforeEach, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeEach, beforeAll, afterAll, vi, onTestFinished } from 'vitest';
 import { db } from '../src/db';
 import { clientsTable, sessionsTable, sessionChangesTable } from '../src/db/schema';
 import { buildApp } from '../src/app';
 import { updateSettings } from '../src/services/settings.service';
+import { loginTestAdmin } from './helpers';
+import { env } from '../src/env';
 
 describe('Patient Authentication, Approval, and Dashboard System', () => {
   let app: any;
@@ -106,11 +108,13 @@ describe('Patient Authentication, Approval, and Dashboard System', () => {
     expect(signupRes.statusCode).toBe(200);
 
     const [client] = await db.select().from(clientsTable);
+    const adminCookies = await loginTestAdmin(app);
 
     // 2. Admin views pending patients
     const pendingRes = await app.inject({
       method: 'GET',
       url: '/api/admin/patients/pending',
+      cookies: adminCookies,
     });
     expect(pendingRes.statusCode).toBe(200);
     const pendingList = JSON.parse(pendingRes.body);
@@ -121,6 +125,7 @@ describe('Patient Authentication, Approval, and Dashboard System', () => {
     const approveRes = await app.inject({
       method: 'POST',
       url: `/api/admin/patients/${client.id}/approve`,
+      cookies: adminCookies,
     });
     expect(approveRes.statusCode).toBe(200);
 
@@ -159,7 +164,8 @@ describe('Patient Authentication, Approval, and Dashboard System', () => {
     });
 
     const [client] = await db.select().from(clientsTable);
-    await app.inject({ method: 'POST', url: `/api/admin/patients/${client.id}/approve` });
+    const adminCookies = await loginTestAdmin(app);
+    await app.inject({ method: 'POST', url: `/api/admin/patients/${client.id}/approve`, cookies: adminCookies });
 
     // 1. Request forgot password
     const forgotRes = await app.inject({
@@ -199,46 +205,84 @@ describe('Patient Authentication, Approval, and Dashboard System', () => {
     expect(loginRes.statusCode).toBe(200);
   });
 
-  it('supports Google OIDC signup in pending status and subsequent login', async () => {
-    // Mock Google JWT credential
-    const googleProfile = {
+  it('supports Google OIDC signup via verified tokeninfo and rejects unsigned JWTs', async () => {
+    const prevClientId = env.GOOGLE_CLIENT_ID;
+    (env as any).GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com';
+    onTestFinished(() => { (env as any).GOOGLE_CLIENT_ID = prevClientId; });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    // 1. Unsigned / rejected by Google tokeninfo must fail 401
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'invalid_token' }), { status: 400 }));
+    const forgedJwt = `header.${Buffer.from(JSON.stringify({
+      sub: 'forged-sub',
+      email: 'victim@example.com',
+      name: 'Attacker',
+    })).toString('base64')}.sig`;
+
+    const forgedRes = await app.inject({
+      method: 'POST',
+      url: '/api/patient/auth/google',
+      payload: { credential: forgedJwt },
+    });
+    expect(forgedRes.statusCode).toBe(401);
+
+    // 2. Valid tokeninfo response creates pending patient
+    const validProfile = {
       sub: 'google-sub-id-998877',
       email: 'drhana_patient@gmail.com',
+      email_verified: true,
+      iss: 'https://accounts.google.com',
+      aud: 'test-client.apps.googleusercontent.com',
+      exp: Math.floor(Date.now() / 1000) + 3600,
       name: 'Google Patient User',
     };
-    const mockJwt = `header.${Buffer.from(JSON.stringify(googleProfile)).toString('base64')}.sig`;
 
-    // 1. Google sign-in for first time
+    // A real Google token issued to a different site (wrong audience) must be refused
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ ...validProfile, aud: 'other-site.apps.googleusercontent.com' }), { status: 200 }));
+    const otherAudRes = await app.inject({
+      method: 'POST',
+      url: '/api/patient/auth/google',
+      payload: { credential: 'token-for-another-site' },
+    });
+    expect(otherAudRes.statusCode).toBe(401);
+
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify(validProfile), { status: 200 }));
+
     const googleRes = await app.inject({
       method: 'POST',
       url: '/api/patient/auth/google',
-      payload: { credential: mockJwt },
+      payload: { credential: 'valid-google-id-token' },
     });
 
     expect(googleRes.statusCode).toBe(202);
     const googleBody = JSON.parse(googleRes.body);
     expect(googleBody.pending).toBe(true);
 
-    // 2. Admin approves patient
+    // 3. Admin approves patient
     const [googleClient] = await db.select().from(clientsTable);
     expect(googleClient.googleId).toBe('google-sub-id-998877');
+    const adminCookies = await loginTestAdmin(app);
 
     await app.inject({
       method: 'POST',
       url: `/api/admin/patients/${googleClient.id}/approve`,
+      cookies: adminCookies,
     });
 
-    // 3. Google sign-in after approval logs in directly
+    // 4. Google sign-in after approval logs in directly
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify(validProfile), { status: 200 }));
     const loginGoogleRes = await app.inject({
       method: 'POST',
       url: '/api/patient/auth/google',
-      payload: { credential: mockJwt },
+      payload: { credential: 'valid-google-id-token' },
     });
 
     expect(loginGoogleRes.statusCode).toBe(200);
     const loginBody = JSON.parse(loginGoogleRes.body);
     expect(loginBody.success).toBe(true);
     expect(loginBody.client.email).toBe('drhana_patient@gmail.com');
+
+    fetchSpy.mockRestore();
   });
 
   it('allows approved patient to book an additional session directly from dashboard', async () => {
@@ -255,7 +299,8 @@ describe('Patient Authentication, Approval, and Dashboard System', () => {
     });
 
     const [client] = await db.select().from(clientsTable);
-    await app.inject({ method: 'POST', url: `/api/admin/patients/${client.id}/approve` });
+    const adminCookies = await loginTestAdmin(app);
+    await app.inject({ method: 'POST', url: `/api/admin/patients/${client.id}/approve`, cookies: adminCookies });
 
     const loginRes = await app.inject({
       method: 'POST',

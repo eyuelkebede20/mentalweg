@@ -10,10 +10,62 @@ import { patientRoutes } from './routes/patient';
 import { getAppVersionInfo } from './utils/version';
 import { getUploadsDir } from './utils/paths';
 
+// Google Identity Services (patient sign-in) is the only third-party script/frame.
+// 'unsafe-inline' for styles is needed by React style attributes; scripts stay strict.
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' https://accounts.google.com/gsi/client",
+  "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data:",
+  "connect-src 'self' https://accounts.google.com/gsi/",
+  "frame-src https://accounts.google.com/gsi/",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+function redactSensitiveUrl(url?: string): string {
+  if (!url) return '';
+  return url.replace(/(\/api\/m\/)([^/?]+)/g, '$1[REDACTED]');
+}
+
+function isAllowedOrigin(origin: string, hostHeader?: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    const baseOrigin = new URL(env.BASE_URL).origin;
+    if (parsed.origin === baseOrigin) return true;
+    if (hostHeader && parsed.host === hostHeader) return true;
+    if (
+      env.NODE_ENV !== 'production' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export async function buildApp() {
   const app = Fastify({
-    logger: true,
-    bodyLimit: 15 * 1024 * 1024, // 15MB limit to allow receipt screenshots and base64 payloads
+    logger: {
+      serializers: {
+        req(request) {
+          return {
+            method: request.method,
+            url: redactSensitiveUrl(request.url),
+            hostname: request.hostname,
+            remoteAddress: request.ip,
+          };
+        },
+      },
+    },
+    bodyLimit: 7 * 1024 * 1024, // 7MB ceiling for 5MB base64 uploads
   });
 
   await app.register(fastifyCookie, {
@@ -23,6 +75,33 @@ export async function buildApp() {
 
   await app.register(require('@fastify/multipart'), {
     limits: { fileSize: 5 * 1024 * 1024 }
+  });
+
+  // Security headers and origin enforcement on state-changing requests
+  app.addHook('onRequest', async (req, reply) => {
+    const method = req.method.toUpperCase();
+    if (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
+      const origin = req.headers.origin;
+      if (origin && !isAllowedOrigin(origin, req.headers.host)) {
+        return reply.status(403).send({ error: 'Cross-origin request rejected' });
+      }
+    }
+  });
+
+  app.addHook('onSend', async (request, reply) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    reply.header('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+    if (env.NODE_ENV === 'production') {
+      reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+
+    const url = request.raw.url || '';
+    if (url.includes('sw.js') || url.includes('registerSW.js') || url.includes('manifest.webmanifest')) {
+      reply.header('Cache-Control', 'no-cache, no-store, must-revalidate');
+    }
   });
 
   app.register(authRoutes);
@@ -47,20 +126,15 @@ export async function buildApp() {
     };
   });
 
-  // Serve uploads
+  // Serve public CMS uploads (receipt screenshots are stored separately in private-receipts/)
   const uploadsDir = getUploadsDir();
   app.register(require('@fastify/static'), {
     root: uploadsDir,
     prefix: '/uploads/',
     decorateReply: false,
-  });
-
-  // Never cache Service Worker registration scripts
-  app.addHook('onSend', async (request, reply) => {
-    const url = request.raw.url || '';
-    if (url.includes('sw.js') || url.includes('registerSW.js') || url.includes('manifest.webmanifest')) {
-      reply.header('Cache-Control', 'no-cache, no-store, must-revalidate');
-    }
+    setHeaders: (res: any) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+    },
   });
 
   // 1. Serve admin app at obfuscated /adminme/ path (Must register before root / to prevent prefix shadowing)

@@ -10,11 +10,12 @@ import ContentPage from './pages/ContentPage';
 import ProfileSwitcher from './components/ProfileSwitcher';
 import ThemeToggle from './components/ThemeToggle';
 import VersionBadge from './components/VersionBadge';
+import AdminLogin from './components/AdminLogin';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { usePwaInstall } from './utils/usePwaInstall';
-import { Calendar, Clock, Users, UserPlus, DollarSign, Settings as SettingsIcon, BookOpen, Download, X } from 'lucide-react';
+import { Calendar, Clock, Users, UserPlus, DollarSign, Settings as SettingsIcon, BookOpen, Download, X, LogOut } from 'lucide-react';
 
-function Navigation() {
+function Navigation({ onLogout }: { onLogout: () => void }) {
   const location = useLocation();
   const { accentColor } = useTheme();
   const { canInstall, promptInstall } = usePwaInstall();
@@ -173,6 +174,28 @@ function Navigation() {
             <ThemeToggle />
           </div>
           <ProfileSwitcher />
+          <button
+            type="button"
+            onClick={onLogout}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+              padding: '8px 10px',
+              borderRadius: '8px',
+              border: '1px solid var(--line)',
+              background: 'var(--off)',
+              color: 'var(--ink)',
+              fontSize: '12px',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign Out</span>
+          </button>
           <VersionBadge mode="compact" />
         </div>
       </nav>
@@ -260,12 +283,83 @@ function Navigation() {
 }
 
 export default function App() {
+  const [authState, setAuthState] = useState<'loading' | 'unauthenticated' | 'authenticated'>('loading');
+
+  useEffect(() => {
+    fetch('/auth/me')
+      .then(r => r.json())
+      .then(data => {
+        setAuthState(data?.authenticated ? 'authenticated' : 'unauthenticated');
+      })
+      .catch(() => {
+        setAuthState('unauthenticated');
+      });
+  }, []);
+
+  const [isOffline, setIsOffline] = useState(typeof navigator !== 'undefined' && !navigator.onLine);
+
+  useEffect(() => {
+    const update = () => setIsOffline(!navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/auth/logout', { method: 'POST' });
+    } catch {}
+    // Remove the offline copy of appointment and client data from this device.
+    try {
+      if ('caches' in window) await caches.delete('admin-api-snapshot');
+      navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_ADMIN_CACHE' });
+    } catch {}
+    setAuthState('unauthenticated');
+  };
+
+  if (authState === 'loading') {
+    return (
+      <ThemeProvider>
+        <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg)', color: 'var(--mut)' }}>
+          Checking session...
+        </div>
+      </ThemeProvider>
+    );
+  }
+
+  if (authState === 'unauthenticated') {
+    return (
+      <ThemeProvider>
+        <AdminLogin onSuccess={() => setAuthState('authenticated')} />
+      </ThemeProvider>
+    );
+  }
+
   return (
     <ThemeProvider>
       <BrowserRouter basename="/adminme">
         <div className="app-layout">
-          <Navigation />
+          <Navigation onLogout={handleLogout} />
           <main className="main-content">
+            {isOffline && (
+              <div
+                role="status"
+                style={{
+                  margin: '0 0 12px',
+                  padding: '10px 14px',
+                  borderRadius: 8,
+                  background: '#fff4d6',
+                  color: '#5c4400',
+                  border: '1px solid #e8c766',
+                  fontSize: 14,
+                }}
+              >
+                You are offline. Showing the last saved copy. Changes will not be saved until you are back online.
+              </div>
+            )}
             <Routes>
               <Route path="/" element={<TodayPage />} />
               <Route path="/calendar" element={<CalendarPage />} />

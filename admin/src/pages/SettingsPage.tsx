@@ -24,6 +24,7 @@ import {
   XCircle
 } from 'lucide-react';
 import VersionBadge from '../components/VersionBadge';
+import NotificationsSetup from '../components/NotificationsSetup';
 import { useTheme } from '../context/ThemeContext';
 
 interface TrainingPoster {
@@ -124,6 +125,8 @@ export default function SettingsPage() {
   // Autonomous Verifier Integration
   const [verifierBaseUrl, setVerifierBaseUrl] = useState("https://verifier.senaycreatives.com");
   const [verifierApiKey, setVerifierApiKey] = useState("");
+  const [hasVerifierApiKey, setHasVerifierApiKey] = useState(false);
+  const [verifierApiKeyMasked, setVerifierApiKeyMasked] = useState("");
   const [showApiKey, setShowApiKey] = useState(false);
   const [testingVerifier, setTestingVerifier] = useState(false);
   const [verifierTestResult, setVerifierTestResult] = useState<{ success: boolean; message: string; latencyMs?: number } | null>(null);
@@ -183,6 +186,8 @@ export default function SettingsPage() {
           if (data.paymentAccounts) setAccounts(data.paymentAccounts);
           if (data.verifierBaseUrl) setVerifierBaseUrl(data.verifierBaseUrl);
           if (data.verifierApiKey) setVerifierApiKey(data.verifierApiKey);
+          if (data.hasVerifierApiKey !== undefined) setHasVerifierApiKey(Boolean(data.hasVerifierApiKey));
+          if (data.verifierApiKeyMasked) setVerifierApiKeyMasked(data.verifierApiKeyMasked);
         }
         if (Array.isArray(holis)) {
           setHolidays(holis);
@@ -428,6 +433,10 @@ export default function SettingsPage() {
         </p>
       </header>
 
+      <div style={{ marginBottom: '1.5rem' }}>
+        <NotificationsSetup />
+      </div>
+
       {/* Tabs */}
       <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--line)', paddingBottom: '12px', marginBottom: '20px', flexWrap: 'wrap' }}>
         <button
@@ -535,7 +544,7 @@ export default function SettingsPage() {
             gap: '6px'
           }}
         >
-          <Key className="w-4 h-4" /> Verifier API ({verifierApiKey ? 'Configured' : 'Unset'})
+          <Key className="w-4 h-4" /> Verifier API ({verifierApiKey || hasVerifierApiKey ? 'Configured' : 'Unset'})
         </button>
 
         <button
@@ -1584,7 +1593,7 @@ export default function SettingsPage() {
                   type={showApiKey ? 'text' : 'password'}
                   value={verifierApiKey}
                   onChange={e => setVerifierApiKey(e.target.value)}
-                  placeholder="Paste your Verifier API key (key_... or secret)"
+                  placeholder={hasVerifierApiKey ? `Configured (${verifierApiKeyMasked}) — enter new key to replace` : "Paste your Verifier API key (key_... or secret)"}
                   className="admin-input"
                   style={{ width: '100%', paddingRight: '40px', fontFamily: 'monospace' }}
                 />

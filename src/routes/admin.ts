@@ -14,29 +14,105 @@ import {
   postsTable,
   materialsTable
 } from '../db/schema';
-import { eq, and, ne, gte, lt, lte, desc, isNull, sql } from 'drizzle-orm';
-import { getSettings, updateSettings, normalizeVerifierBaseUrl } from '../services/settings.service';
+import { eq, and, ne, gte, lt, desc, isNull, sql } from 'drizzle-orm';
+import { getSettings, updateSettings, normalizeVerifierBaseUrl, SettingsSchema } from '../services/settings.service';
 import { sanitizeText, sanitizeEmail, normalizeEthiopianPhone, calculatePaymentTiming } from '../utils/sanitize';
 import { sendEmail, sendPatientApprovalEmail } from '../services/email.service';
 import { verifyReceipt } from '../services/verifier.service';
+import { requireAdmin } from '../services/auth.service';
+import { materializeSeries } from '../services/series.service';
+import { sendAppointmentConfirmation } from '../services/appointmentEmail.service';
+import { getVapidPublicKey, saveSubscription, removeSubscription, countSubscriptions, sendPushNotification } from '../services/notification.service';
+import { logAudit } from '../services/audit.service';
+import { assertSlotBookable, SlotValidationError } from '../services/slot.service';
+import { assertValidSessionTransition, isValidSessionStatus } from '../services/sessionState.service';
+import {
+  checkGlobalReferenceDuplicate,
+  validateVerifiedReceiver,
+  validateVerifiedReceiptDate,
+} from '../services/payment.service';
+import { sanitizeClientForAdmin, getNextClientPublicId } from '../utils/clientSanitize';
+import { saveAdminImageUpload, saveAdminDocumentUpload } from '../utils/upload';
 import { env } from '../env';
 import { seedHolidays } from '../db/seedHolidays';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { getUploadsDir } from '../utils/paths';
+import { getPrivateReceiptsDir } from '../utils/paths';
 
 export async function adminRoutes(app: FastifyInstance) {
-  
+  // Enforce authenticated admin session on ALL /api/admin/* routes
+  app.addHook('preHandler', requireAdmin);
+
+  // Serve private receipt screenshots only to authenticated admin
+  app.get('/api/admin/receipts/:filename', async (req, reply) => {
+    const paramsSchema = z.object({
+      filename: z.string().regex(/^[a-zA-Z0-9._-]+$/, 'Invalid filename'),
+    });
+    const parsed = paramsSchema.safeParse(req.params);
+    if (!parsed.success) {
+      return reply.status(400).send({ error: 'Invalid receipt filename' });
+    }
+
+    const receiptsDir = getPrivateReceiptsDir();
+    const targetPath = path.resolve(receiptsDir, parsed.data.filename);
+    if (!targetPath.startsWith(receiptsDir + path.sep) && targetPath !== receiptsDir) {
+      return reply.status(403).send({ error: 'Forbidden' });
+    }
+    if (!fs.existsSync(targetPath)) {
+      return reply.status(404).send({ error: 'Receipt not found' });
+    }
+
+    const ext = path.extname(targetPath).toLowerCase();
+    const mimeMap: Record<string, string> = {
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.png': 'image/png',
+      '.webp': 'image/webp',
+    };
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Cache-Control', 'private, no-store');
+    reply.type(mimeMap[ext] || 'application/octet-stream');
+    return fs.createReadStream(targetPath);
+  });
+
   // 1. Settings Routes
   app.get('/api/admin/settings', async () => {
-    return await getSettings();
+    const settings = await getSettings();
+    const rawKey = (settings.verifierApiKey || '').trim();
+    return {
+      ...settings,
+      verifierApiKey: '',
+      hasVerifierApiKey: Boolean(rawKey),
+      verifierApiKeyMasked: rawKey ? `••••${rawKey.slice(-4)}` : '',
+    };
   });
 
   const handleUpdateSettings = async (req: any, reply: any) => {
     try {
-      const updated = await updateSettings(req.body as any);
-      return updated;
+      const partialSchema = SettingsSchema.partial().extend({
+        clearVerifierApiKey: z.boolean().optional(),
+      });
+      const parsed = partialSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid settings payload' });
+      }
+      const { clearVerifierApiKey, ...rest } = parsed.data;
+      if (clearVerifierApiKey) {
+        rest.verifierApiKey = '';
+      } else if (!rest.verifierApiKey || rest.verifierApiKey.startsWith('••••')) {
+        delete rest.verifierApiKey;
+      }
+
+      const updated = await updateSettings(rest);
+      logAudit('admin', 'update_settings', 'settings', 1);
+      const rawKey = (updated.verifierApiKey || '').trim();
+      return {
+        ...updated,
+        verifierApiKey: '',
+        hasVerifierApiKey: Boolean(rawKey),
+        verifierApiKeyMasked: rawKey ? `••••${rawKey.slice(-4)}` : '',
+      };
     } catch (err: any) {
       return reply.status(400).send({ error: err.message || 'Failed to update settings' });
     }
@@ -113,7 +189,7 @@ export async function adminRoutes(app: FastifyInstance) {
     }
   });
 
-  // 2. Sessions & Calendar
+  // 2. Sessions & Calendar (deduped across multiple payments per session)
   app.get('/api/admin/sessions', async (req, reply) => {
     const schema = z.object({
       start: z.string().optional(),
@@ -126,14 +202,12 @@ export async function adminRoutes(app: FastifyInstance) {
     const fromDate = parsed.data.start ? new Date(parsed.data.start) : new Date(Date.now() - 30 * 86400000);
     const toDate = parsed.data.end ? new Date(parsed.data.end) : new Date(Date.now() + 60 * 86400000);
 
-    const sessions = db.select({
+    const rows = db.select({
       session: sessionsTable,
       client: clientsTable,
-      payment: paymentsTable,
     })
     .from(sessionsTable)
     .leftJoin(clientsTable, eq(sessionsTable.clientId, clientsTable.id))
-    .leftJoin(paymentsTable, eq(sessionsTable.id, paymentsTable.sessionId))
     .where(
       and(
         gte(sessionsTable.startUtc, fromDate),
@@ -142,28 +216,48 @@ export async function adminRoutes(app: FastifyInstance) {
     )
     .all();
 
-    return sessions.map(({ session, client, payment }) => ({
-      id: session.id,
-      title: client ? `${client.displayName} (${session.status})` : `Session #${session.id}`,
-      start: session.startUtc,
-      durationMin: session.durationMin,
-      status: session.status,
-      source: session.source,
-      feeDueCents: session.feeDueCents,
-      feeWaived: session.feeWaived,
-      clientId: session.clientId,
-      clientName: client?.displayName || 'Unknown Client',
-      clientPhone: client?.phoneE164 || '',
-      clientEmail: client?.email || '',
-      isVerified: client?.isVerified || false,
-      paymentId: payment?.id,
-      paymentProvider: payment?.provider,
-      paymentReference: payment?.reference,
-      paymentScreenshotPath: payment?.screenshotPath,
-      paymentVerified: payment?.verified ?? false,
-      paymentMethod: payment?.method,
-      paymentPaidAt: payment?.paidAt,
-    }));
+    const allPayments = db.select().from(paymentsTable).all();
+    const paymentsBySession = new Map<number, typeof allPayments>();
+    for (const p of allPayments) {
+      if (p.sessionId == null) continue;
+      const list = paymentsBySession.get(p.sessionId) || [];
+      list.push(p);
+      paymentsBySession.set(p.sessionId, list);
+    }
+
+    return rows.map(({ session, client }) => {
+      const sessionPayments = paymentsBySession.get(session.id) || [];
+      const activePayments = sessionPayments.filter(p => p.status !== 'rejected' && p.method !== 'rejected');
+      const primaryPayment =
+        activePayments.find(p => p.status === 'pending' && !p.verified) ||
+        activePayments.find(p => p.verified) ||
+        sessionPayments[0];
+
+      return {
+        id: session.id,
+        title: client ? `${client.displayName} (${session.status})` : `Session #${session.id}`,
+        start: session.startUtc,
+        durationMin: session.durationMin,
+        status: session.status,
+        source: session.source,
+        feeDueCents: session.feeDueCents,
+        feeWaived: session.feeWaived,
+        clientId: session.clientId,
+        clientName: client?.displayName || 'Unknown Client',
+        clientPhone: client?.phoneE164 || '',
+        clientEmail: client?.email || '',
+        isVerified: client?.isVerified || false,
+        paymentId: primaryPayment?.id,
+        paymentProvider: primaryPayment?.provider,
+        paymentReference: primaryPayment?.reference,
+        paymentScreenshotPath: primaryPayment?.screenshotPath,
+        paymentVerified: activePayments.some(p => p.verified),
+        paymentMethod: primaryPayment?.method,
+        paymentPaidAt: primaryPayment?.paidAt,
+        paymentCount: activePayments.length,
+        overpaid: activePayments.some(p => p.overpaid),
+      };
+    });
   });
 
   // Self-book / Manual booking (No payment verification needed)
@@ -175,64 +269,79 @@ export async function adminRoutes(app: FastifyInstance) {
       clientEmail: z.string().optional(),
       isVerified: z.boolean().optional(),
       startUtc: z.string(),
-      durationMin: z.number().int().default(60),
+      durationMin: z.number().int().min(30).max(180).default(60),
       note: z.string().optional(),
+      override: z.boolean().optional(),
     });
 
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid request' });
 
-    let clientId = parsed.data.clientId;
-
-    // If no clientId, find or create client
-    if (!clientId) {
-      if (!parsed.data.clientName || !parsed.data.clientPhone) {
-        return reply.status(400).send({ error: 'Client Name and Phone are required for new bookings' });
-      }
-
-      const cleanName = sanitizeText(parsed.data.clientName);
-      let normPhone: string;
-      try {
-        normPhone = normalizeEthiopianPhone(parsed.data.clientPhone);
-      } catch (e: any) {
-        normPhone = parsed.data.clientPhone.trim();
-      }
-
-      let [existingClient] = db.select().from(clientsTable).where(eq(clientsTable.phoneE164, normPhone)).all();
-      if (existingClient) {
-        clientId = existingClient.id;
-      } else {
-        const clientsCount = db.select().from(clientsTable).all().length;
-        const publicId = `C-${(clientsCount + 1).toString().padStart(4, '0')}`;
-        const isVer = !!parsed.data.isVerified;
-        const [newClient] = db.insert(clientsTable).values({
-          publicId,
-          displayName: cleanName,
-          phoneE164: normPhone,
-          email: sanitizeEmail(parsed.data.clientEmail),
-          note: parsed.data.note ? sanitizeText(parsed.data.note) : undefined,
-          isVerified: isVer,
-          bookingToken: isVer ? crypto.randomBytes(16).toString('hex') : undefined,
-        }).returning().all();
-        clientId = newClient.id;
-      }
-    }
-
+    const settings = await getSettings();
     const startDate = new Date(parsed.data.startUtc);
-    const [session] = db.insert(sessionsTable).values({
-      clientId,
-      startUtc: startDate,
-      durationMin: parsed.data.durationMin,
-      status: 'confirmed', // Self-booked sessions are confirmed immediately
-      source: 'manual',
-      feeDueCents: 0,
-      feeWaived: true, // Bypasses payment verification
-      originalStartUtc: startDate,
-    }).returning().all();
 
-    const [client] = db.select().from(clientsTable).where(eq(clientsTable.id, clientId)).all();
+    try {
+      const result = db.transaction((tx) => {
+        assertSlotBookable(tx, startDate, parsed.data.durationMin, {
+          settings,
+          allowPast: true,
+          maxHorizonDays: Infinity,
+          override: Boolean(parsed.data.override),
+        });
 
-    return { success: true, session, client };
+        let clientId = parsed.data.clientId;
+        if (!clientId) {
+          if (!parsed.data.clientName || !parsed.data.clientPhone) {
+            throw new Error('Client Name and Phone are required for new bookings');
+          }
+
+          const cleanName = sanitizeText(parsed.data.clientName);
+          let normPhone: string;
+          try {
+            normPhone = normalizeEthiopianPhone(parsed.data.clientPhone);
+          } catch {
+            normPhone = parsed.data.clientPhone.trim();
+          }
+
+          const [existingClient] = tx.select().from(clientsTable).where(eq(clientsTable.phoneE164, normPhone)).all();
+          if (existingClient) {
+            clientId = existingClient.id;
+          } else {
+            const publicId = getNextClientPublicId(tx);
+            const isVer = !!parsed.data.isVerified;
+            const [newClient] = tx.insert(clientsTable).values({
+              publicId,
+              displayName: cleanName,
+              phoneE164: normPhone,
+              email: sanitizeEmail(parsed.data.clientEmail),
+              note: parsed.data.note ? sanitizeText(parsed.data.note) : undefined,
+              isVerified: isVer,
+              bookingToken: isVer ? crypto.randomBytes(16).toString('hex') : undefined,
+            }).returning().all();
+            clientId = newClient.id;
+          }
+        }
+
+        const [session] = tx.insert(sessionsTable).values({
+          clientId,
+          startUtc: startDate,
+          durationMin: parsed.data.durationMin,
+          status: 'confirmed',
+          source: 'manual',
+          feeDueCents: 0,
+          feeWaived: true,
+          originalStartUtc: startDate,
+        }).returning().all();
+
+        const [client] = tx.select().from(clientsTable).where(eq(clientsTable.id, clientId)).all();
+        return { session, client: sanitizeClientForAdmin(client) };
+      });
+
+      logAudit('admin', parsed.data.override ? 'self_book_override' : 'self_book', 'session', result.session.id);
+      return { success: true, session: result.session, client: result.client };
+    } catch (err: any) {
+      return reply.status(400).send({ error: err.message || 'Could not schedule session' });
+    }
   });
 
   // Standard session create (alias to manual booking)
@@ -240,65 +349,122 @@ export async function adminRoutes(app: FastifyInstance) {
     const schema = z.object({
       clientId: z.number().int(),
       startUtc: z.string(),
-      durationMin: z.number().int().default(60),
+      durationMin: z.number().int().min(30).max(180).default(60),
       feeWaived: z.boolean().default(true),
+      override: z.boolean().optional(),
     });
 
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.status(400).send(parsed.error);
 
-    const [session] = db.insert(sessionsTable).values({
-      clientId: parsed.data.clientId,
-      startUtc: new Date(parsed.data.startUtc),
-      durationMin: parsed.data.durationMin,
-      status: 'confirmed',
-      source: 'manual',
-      feeDueCents: 0,
-      feeWaived: parsed.data.feeWaived,
-      originalStartUtc: new Date(parsed.data.startUtc),
-    }).returning().all();
+    const settings = await getSettings();
+    const startDate = new Date(parsed.data.startUtc);
 
-    return session;
+    try {
+      const session = db.transaction((tx) => {
+        assertSlotBookable(tx, startDate, parsed.data.durationMin, {
+          settings,
+          allowPast: true,
+          maxHorizonDays: Infinity,
+          override: Boolean(parsed.data.override),
+        });
+
+        const [inserted] = tx.insert(sessionsTable).values({
+          clientId: parsed.data.clientId,
+          startUtc: startDate,
+          durationMin: parsed.data.durationMin,
+          status: 'confirmed',
+          source: 'manual',
+          feeDueCents: 0,
+          feeWaived: parsed.data.feeWaived,
+          originalStartUtc: startDate,
+        }).returning().all();
+        return inserted;
+      });
+
+      logAudit('admin', parsed.data.override ? 'create_session_override' : 'create_session', 'session', session.id);
+      return session;
+    } catch (err: any) {
+      return reply.status(400).send({ error: err.message || 'Could not schedule session' });
+    }
   });
 
   app.patch('/api/admin/sessions/:id', async (req, reply) => {
     const paramsSchema = z.object({ id: z.coerce.number().int() });
     const bodySchema = z.object({
       startUtc: z.string().optional(),
-      durationMin: z.number().int().optional(),
+      durationMin: z.number().int().min(30).max(180).optional(),
       status: z.string().optional(),
+      override: z.boolean().optional(),
     });
 
     const params = paramsSchema.safeParse(req.params);
     const body = bodySchema.safeParse(req.body);
 
-    if (!params.success || !body.success) return reply.status(400).send('Invalid request');
-
-    const [existing] = db.select().from(sessionsTable).where(eq(sessionsTable.id, params.data.id)).all();
-    if (!existing) return reply.status(404).send({ error: 'Session not found' });
-
-    const updateData: any = {};
-    if (body.data.startUtc) updateData.startUtc = new Date(body.data.startUtc);
-    if (body.data.durationMin) updateData.durationMin = body.data.durationMin;
-    if (body.data.status) updateData.status = body.data.status;
-
-    const [session] = db.update(sessionsTable)
-      .set(updateData)
-      .where(eq(sessionsTable.id, params.data.id))
-      .returning()
-      .all();
-
-    if (body.data.startUtc && existing.startUtc.getTime() !== new Date(body.data.startUtc).getTime()) {
-      db.insert(sessionChangesTable).values({
-        sessionId: params.data.id,
-        fromStartUtc: existing.startUtc,
-        toStartUtc: new Date(body.data.startUtc),
-        by: 'admin',
-        at: new Date(),
-      }).run();
+    if (!params.success || !body.success) return reply.status(400).send({ error: 'Invalid request' });
+    if (body.data.status && !isValidSessionStatus(body.data.status)) {
+      return reply.status(400).send({ error: `Invalid session status "${body.data.status}"` });
     }
 
-    return session;
+    const settings = await getSettings();
+
+    try {
+      const session = db.transaction((tx) => {
+        const [existing] = tx.select().from(sessionsTable).where(eq(sessionsTable.id, params.data.id)).all();
+        if (!existing) {
+          throw Object.assign(new Error('Session not found'), { statusCode: 404 });
+        }
+
+        if (body.data.status) {
+          assertValidSessionTransition(existing.status, body.data.status);
+        }
+
+        const nextStart = body.data.startUtc ? new Date(body.data.startUtc) : new Date(existing.startUtc);
+        const nextDuration = body.data.durationMin ?? existing.durationMin;
+
+        // Enforce working hours, holidays, blocks, and buffer clashes on drag/move/resize
+        if (body.data.startUtc !== undefined || body.data.durationMin !== undefined) {
+          assertSlotBookable(tx, nextStart, nextDuration, {
+            excludeSessionId: existing.id,
+            settings,
+            allowPast: true,
+            maxHorizonDays: Infinity,
+            override: Boolean(body.data.override),
+          });
+        }
+
+        const updateData: any = {};
+        if (body.data.startUtc) updateData.startUtc = nextStart;
+        if (body.data.durationMin) updateData.durationMin = nextDuration;
+        if (body.data.status) updateData.status = body.data.status;
+
+        const [updated] = tx.update(sessionsTable)
+          .set(updateData)
+          .where(eq(sessionsTable.id, params.data.id))
+          .returning()
+          .all();
+
+        if (body.data.startUtc && new Date(existing.startUtc).getTime() !== nextStart.getTime()) {
+          tx.insert(sessionChangesTable).values({
+            sessionId: params.data.id,
+            fromStartUtc: existing.startUtc,
+            toStartUtc: nextStart,
+            by: 'admin',
+            at: new Date(),
+          }).run();
+        }
+
+        return updated;
+      });
+
+      logAudit('admin', body.data.override ? 'update_session_override' : 'update_session', 'session', session.id);
+      return session;
+    } catch (err: any) {
+      if (err instanceof SlotValidationError) {
+        return reply.status(400).send({ error: err.message });
+      }
+      return reply.status(err.statusCode || 400).send({ error: err.message || 'Failed to update session' });
+    }
   });
 
   // Remove/Cancel allotted time or session
@@ -321,6 +487,7 @@ export async function adminRoutes(app: FastifyInstance) {
         by: 'admin',
         at: new Date(),
       }).run();
+      logAudit('admin', 'cancel_session', 'session', params.data.id);
     }
 
     return { success: true };
@@ -359,19 +526,18 @@ export async function adminRoutes(app: FastifyInstance) {
     return { success: true };
   });
 
-  // 4. Clients
+  // 4. Clients (strip auth secrets from all responses)
   app.get('/api/admin/clients', async () => {
     const clients = db.select().from(clientsTable).orderBy(desc(clientsTable.id)).all();
     const sessions = db.select().from(sessionsTable).all();
     
-    // Count sessions per client
     const sessionCountMap: Record<number, number> = {};
     sessions.forEach(s => {
       sessionCountMap[s.clientId] = (sessionCountMap[s.clientId] || 0) + 1;
     });
 
     return clients.map(c => ({
-      ...c,
+      ...sanitizeClientForAdmin(c),
       totalSessions: sessionCountMap[c.id] || 0,
     }));
   });
@@ -388,9 +554,6 @@ export async function adminRoutes(app: FastifyInstance) {
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.status(400).send(parsed.error);
 
-    const clientsCount = db.select().from(clientsTable).all().length;
-    const publicId = `C-${(clientsCount + 1).toString().padStart(4, '0')}`;
-
     let normPhone: string;
     try {
       normPhone = normalizeEthiopianPhone(parsed.data.phoneE164);
@@ -402,21 +565,26 @@ export async function adminRoutes(app: FastifyInstance) {
     if (existing) {
       return reply.status(409).send({
         error: `A client with phone ${normPhone} is already registered (${existing.displayName}, ${existing.publicId}).`,
-        client: existing,
+        client: sanitizeClientForAdmin(existing),
       });
     }
 
-    const [client] = db.insert(clientsTable).values({
-      publicId,
-      displayName: sanitizeText(parsed.data.displayName),
-      phoneE164: normPhone,
-      email: sanitizeEmail(parsed.data.email),
-      note: parsed.data.note ? sanitizeText(parsed.data.note) : undefined,
-      isVerified: parsed.data.isVerified,
-      bookingToken: parsed.data.isVerified ? crypto.randomBytes(16).toString('hex') : undefined,
-    }).returning().all();
+    const client = db.transaction((tx) => {
+      const publicId = getNextClientPublicId(tx);
+      const [inserted] = tx.insert(clientsTable).values({
+        publicId,
+        displayName: sanitizeText(parsed.data.displayName),
+        phoneE164: normPhone,
+        email: sanitizeEmail(parsed.data.email),
+        note: parsed.data.note ? sanitizeText(parsed.data.note) : undefined,
+        isVerified: parsed.data.isVerified,
+        bookingToken: parsed.data.isVerified ? crypto.randomBytes(16).toString('hex') : undefined,
+      }).returning().all();
+      return inserted;
+    });
 
-    return client;
+    logAudit('admin', 'create_client', 'client', client.id);
+    return sanitizeClientForAdmin(client);
   });
 
   app.patch('/api/admin/clients/:id', async (req, reply) => {
@@ -446,7 +614,6 @@ export async function adminRoutes(app: FastifyInstance) {
     if (body.data.isVerified !== undefined) {
       updateData.isVerified = body.data.isVerified;
       if (body.data.isVerified) {
-        // If client doesn't have a booking token, generate one
         const [existing] = db.select().from(clientsTable).where(eq(clientsTable.id, params.data.id)).all();
         if (existing && !existing.bookingToken) {
           updateData.bookingToken = crypto.randomBytes(16).toString('hex');
@@ -461,14 +628,16 @@ export async function adminRoutes(app: FastifyInstance) {
       .returning()
       .all();
 
-    return client;
+    logAudit('admin', 'update_client', 'client', params.data.id);
+    return sanitizeClientForAdmin(client);
   });
 
   // Patient Registration Approval Endpoints
   app.get('/api/admin/patients/pending', async () => {
-    return db.select().from(clientsTable).where(
+    const rows = db.select().from(clientsTable).where(
       and(eq(clientsTable.approvalStatus, 'pending'), isNull(clientsTable.deletedAt))
     ).orderBy(desc(clientsTable.createdAt)).all();
+    return rows.map(sanitizeClientForAdmin);
   });
 
   app.post('/api/admin/patients/:id/approve', async (req, reply) => {
@@ -486,14 +655,14 @@ export async function adminRoutes(app: FastifyInstance) {
       bookingToken: token,
     }).where(eq(clientsTable.id, params.data.id)).returning().all();
 
-    // Dispatch approval email
     if (client.email) {
       const baseUrl = env.BASE_URL.replace(/\/$/, '');
       const loginUrl = `${baseUrl}/patient/login`;
       await sendPatientApprovalEmail(client.email, client.displayName, loginUrl);
     }
 
-    return { success: true, client: updated };
+    logAudit('admin', 'approve_patient', 'client', params.data.id);
+    return { success: true, client: sanitizeClientForAdmin(updated) };
   });
 
   app.post('/api/admin/patients/:id/reject', async (req, reply) => {
@@ -505,7 +674,8 @@ export async function adminRoutes(app: FastifyInstance) {
       approvalStatus: 'rejected',
     }).where(eq(clientsTable.id, params.data.id)).returning().all();
 
-    return { success: true, client: updated };
+    logAudit('admin', 'reject_patient', 'client', params.data.id);
+    return { success: true, client: sanitizeClientForAdmin(updated) };
   });
 
   // 5. Payments
@@ -518,7 +688,11 @@ export async function adminRoutes(app: FastifyInstance) {
     .from(paymentsTable)
     .leftJoin(sessionsTable, eq(paymentsTable.sessionId, sessionsTable.id))
     .leftJoin(clientsTable, eq(sessionsTable.clientId, clientsTable.id))
-    .where(and(eq(paymentsTable.verified, false), ne(paymentsTable.method, 'rejected')))
+    .where(and(
+      eq(paymentsTable.verified, false),
+      ne(paymentsTable.status, 'rejected'),
+      ne(paymentsTable.method, 'rejected')
+    ))
     .all();
 
     return pending.map(p => ({
@@ -530,7 +704,7 @@ export async function adminRoutes(app: FastifyInstance) {
       paidAt: p.payment.paidAt,
       timing: calculatePaymentTiming(p.payment.paidAt, p.payment.createdAt),
       session: p.session,
-      client: p.client
+      client: sanitizeClientForAdmin(p.client),
     }));
   });
 
@@ -561,9 +735,11 @@ export async function adminRoutes(app: FastifyInstance) {
       paidAt: row.payment.paidAt,
       timing: calculatePaymentTiming(row.payment.paidAt, row.payment.createdAt),
       verified: row.payment.verified,
+      status: row.payment.status,
+      overpaid: row.payment.overpaid,
       method: row.payment.method,
       session: row.session,
-      client: row.client,
+      client: sanitizeClientForAdmin(row.client),
     };
   });
 
@@ -595,13 +771,13 @@ export async function adminRoutes(app: FastifyInstance) {
 
     if (!row) return reply.status(404).send({ error: 'Payment not found' });
 
-    const effectiveProvider = (bodyData.provider || row.payment.provider).trim();
+    const effectiveProvider = (bodyData.provider || row.payment.provider).trim().toLowerCase();
     const effectiveReference = (bodyData.reference || row.payment.reference).trim();
 
     const settings = await getSettings();
-    const currentAccount = (settings.paymentAccounts || []).find(a => a.provider.toLowerCase() === effectiveProvider.toLowerCase());
+    const currentAccount = (settings.paymentAccounts || []).find(a => a.provider.toLowerCase() === effectiveProvider);
     const accountDigits = currentAccount?.accountNumber ? currentAccount.accountNumber.replace(/\D/g, '') : '';
-    const defaultSuffix = effectiveProvider.toLowerCase() === 'cbe' ? accountDigits.slice(-8) : accountDigits.slice(-5);
+    const defaultSuffix = effectiveProvider === 'cbe' ? accountDigits.slice(-8) : accountDigits.slice(-5);
     const suffix = bodyData.suffix?.trim() || defaultSuffix;
 
     let verifyRes;
@@ -629,55 +805,98 @@ export async function adminRoutes(app: FastifyInstance) {
       });
     }
 
-    // Extract transaction number, date, and verified money
+    const receiverCheck = validateVerifiedReceiver(verifyRes, effectiveProvider, settings);
+    if (!receiverCheck.valid) {
+      return reply.status(422).send({
+        verified: false,
+        message: receiverCheck.reason,
+        raw: verifyRes.raw,
+      });
+    }
+
+    const dateCheck = validateVerifiedReceiptDate(verifyRes, {
+      sessionCreatedAt: row.session?.createdAt,
+      isSubsequentPayment: Boolean(row.session),
+      holdDurationMin: settings.holdDurationMin,
+    });
+    if (!dateCheck.valid) {
+      return reply.status(422).send({
+        verified: false,
+        message: dateCheck.reason,
+        raw: verifyRes.raw,
+      });
+    }
+
     const txNumber = (verifyRes.transactionNumber || effectiveReference).trim();
-    const txDate = verifyRes.date ? new Date(verifyRes.date) : (row.payment.paidAt || new Date());
+    if (txNumber !== row.payment.reference) {
+      const canonicalDup = checkGlobalReferenceDuplicate(txNumber);
+      if (canonicalDup.isDuplicate) {
+        return reply.status(400).send({ error: 'This verified transaction number is already linked to another payment.' });
+      }
+    }
+
+    const txDate = dateCheck.paidAt || new Date();
     const verifiedAmountCents = typeof verifyRes.amountCents === 'number' ? verifyRes.amountCents : row.payment.amountCents;
     const receiverAccount = verifyRes.receiverAccount || currentAccount?.accountNumber || row.payment.receiverAccount;
     const rawResponseJson = JSON.stringify(verifyRes.raw || {});
 
-    // Update payment record with verified details
-    const [updatedPayment] = db.update(paymentsTable)
-      .set({
-        reference: txNumber,
-        amountCents: verifiedAmountCents,
-        paidAt: txDate,
-        receiverAccount,
-        verified: true,
-        method: 'auto',
-        rawResponseJson,
-      })
-      .where(eq(paymentsTable.id, paymentId))
-      .returning()
-      .all();
+    const txResult = db.transaction((tx) => {
+      let overpaid = false;
+      let sessionConfirmed = false;
 
-    // Check with the timely rate if a session is attached
-    let sessionConfirmed = false;
-    if (row.session) {
-      const allVerified = db.select()
-        .from(paymentsTable)
-        .where(and(eq(paymentsTable.sessionId, row.session.id), eq(paymentsTable.verified, true)))
-        .all();
-      const totalPaidCents = allVerified.reduce((sum, p) => sum + p.amountCents, 0);
+      if (row.session) {
+        const otherVerified = tx.select()
+          .from(paymentsTable)
+          .where(and(
+            eq(paymentsTable.sessionId, row.session.id),
+            eq(paymentsTable.verified, true),
+            ne(paymentsTable.id, paymentId)
+          ))
+          .all();
+        const totalPaidCents = otherVerified.reduce((sum, p) => sum + p.amountCents, 0) + verifiedAmountCents;
+        overpaid = totalPaidCents > row.session.feeDueCents;
 
-      // Timely rate comparison
-      if (totalPaidCents >= row.session.feeDueCents) {
-        db.update(sessionsTable)
-          .set({ status: 'confirmed', holdExpiresAt: null })
-          .where(eq(sessionsTable.id, row.session.id))
-          .run();
-        sessionConfirmed = true;
+        if (totalPaidCents >= row.session.feeDueCents) {
+          tx.update(sessionsTable)
+            .set({ status: 'confirmed', holdExpiresAt: null })
+            .where(eq(sessionsTable.id, row.session.id))
+            .run();
+          sessionConfirmed = true;
+        }
       }
-    }
 
+      const [updatedPayment] = tx.update(paymentsTable)
+        .set({
+          provider: effectiveProvider,
+          reference: txNumber,
+          amountCents: verifiedAmountCents,
+          paidAt: txDate,
+          receiverAccount,
+          verified: true,
+          status: 'verified',
+          overpaid,
+          method: 'auto',
+          rawResponseJson,
+        })
+        .where(eq(paymentsTable.id, paymentId))
+        .returning()
+        .all();
+
+      return { updatedPayment, sessionConfirmed };
+    });
+
+    logAudit('admin', 'reverify_payment', 'payment', paymentId);
+    if (txResult.sessionConfirmed && row.session) {
+      sendAppointmentConfirmation(row.session.id).catch(() => {});
+    }
     return {
       success: true,
       verified: true,
-      message: sessionConfirmed 
-        ? 'Transaction verified successfully via API and appointment confirmed!' 
+      message: txResult.sessionConfirmed
+        ? 'Transaction verified successfully via API and appointment confirmed!'
         : 'Transaction verified successfully via API.',
-      payment: updatedPayment,
-      sessionConfirmed,
+      payment: txResult.updatedPayment,
+      sessionConfirmed: txResult.sessionConfirmed,
     };
   });
 
@@ -690,18 +909,40 @@ export async function adminRoutes(app: FastifyInstance) {
     const [payment] = db.select().from(paymentsTable).where(eq(paymentsTable.id, paymentId)).all();
     if (!payment) return reply.status(404).send({ error: 'Payment not found' });
 
-    db.update(paymentsTable)
-      .set({ verified: true, method: 'manual', paidAt: payment.paidAt || new Date() })
-      .where(eq(paymentsTable.id, paymentId))
-      .run();
+    const confirmedSessionId = db.transaction((tx) => {
+      let confirmedId: number | null = null;
+      let amountToSave = payment.amountCents;
+      if (payment.sessionId) {
+        const [session] = tx.select().from(sessionsTable).where(eq(sessionsTable.id, payment.sessionId)).all();
+        if (session && amountToSave === 0) {
+          amountToSave = session.feeDueCents;
+        }
+        if (session && ['held', 'awaiting_payment', 'needs_review'].includes(session.status)) {
+          tx.update(sessionsTable)
+            .set({ status: 'confirmed', holdExpiresAt: null })
+            .where(eq(sessionsTable.id, payment.sessionId))
+            .run();
+          confirmedId = payment.sessionId;
+        }
+      }
 
-    if (payment.sessionId) {
-      db.update(sessionsTable)
-        .set({ status: 'confirmed', holdExpiresAt: null })
-        .where(eq(sessionsTable.id, payment.sessionId))
+      tx.update(paymentsTable)
+        .set({
+          verified: true,
+          status: 'verified',
+          method: 'manual',
+          amountCents: amountToSave,
+          paidAt: payment.paidAt || new Date(),
+        })
+        .where(eq(paymentsTable.id, paymentId))
         .run();
-    }
+      return confirmedId;
+    });
 
+    logAudit('admin', 'confirm_payment', 'payment', paymentId);
+    if (confirmedSessionId) {
+      sendAppointmentConfirmation(confirmedSessionId).catch(() => {});
+    }
     return { success: true, message: 'Payment confirmed and session confirmed.' };
   });
 
@@ -714,32 +955,61 @@ export async function adminRoutes(app: FastifyInstance) {
       reason: z.string().optional(),
     }).optional();
     const parsedBody = bodySchema.safeParse(req.body);
-    const reason = parsedBody.success && parsedBody.data?.reason ? parsedBody.data.reason : 'Payment rejected by administrator';
+    const reason = parsedBody.success && parsedBody.data?.reason ? sanitizeText(parsedBody.data.reason) : 'Payment rejected by administrator';
 
     const paymentId = params.data.id;
     const [payment] = db.select().from(paymentsTable).where(eq(paymentsTable.id, paymentId)).all();
     if (!payment) return reply.status(404).send({ error: 'Payment not found' });
 
-    db.update(paymentsTable)
-      .set({
-        verified: false,
-        method: 'rejected',
-        rawResponseJson: JSON.stringify({
-          rejectedAt: new Date().toISOString(),
-          reason,
-        }),
-      })
-      .where(eq(paymentsTable.id, paymentId))
-      .run();
-
-    if (payment.sessionId) {
-      db.update(sessionsTable)
-        .set({ status: 'cancelled', holdExpiresAt: null })
-        .where(eq(sessionsTable.id, payment.sessionId))
+    let sessionCancelled = false;
+    db.transaction((tx) => {
+      tx.update(paymentsTable)
+        .set({
+          verified: false,
+          status: 'rejected',
+          method: 'rejected',
+          rawResponseJson: JSON.stringify({
+            rejectedAt: new Date().toISOString(),
+            reason,
+          }),
+        })
+        .where(eq(paymentsTable.id, paymentId))
         .run();
-    }
 
-    return { success: true, message: 'Payment rejected and session slot cancelled.' };
+      if (payment.sessionId) {
+        const [session] = tx.select().from(sessionsTable).where(eq(sessionsTable.id, payment.sessionId)).all();
+        const otherVerified = tx.select()
+          .from(paymentsTable)
+          .where(and(
+            eq(paymentsTable.sessionId, payment.sessionId),
+            eq(paymentsTable.verified, true),
+            ne(paymentsTable.id, paymentId)
+          ))
+          .all();
+
+        // Only cancel session if it is still pending/unconfirmed and has no other verified payments
+        if (
+          session &&
+          otherVerified.length === 0 &&
+          ['held', 'awaiting_payment', 'needs_review'].includes(session.status)
+        ) {
+          tx.update(sessionsTable)
+            .set({ status: 'cancelled', holdExpiresAt: null })
+            .where(eq(sessionsTable.id, payment.sessionId))
+            .run();
+          sessionCancelled = true;
+        }
+      }
+    });
+
+    logAudit('admin', 'reject_payment', 'payment', paymentId);
+    return {
+      success: true,
+      sessionCancelled,
+      message: sessionCancelled
+        ? 'Payment rejected and session slot cancelled.'
+        : 'Payment marked as rejected.',
+    };
   });
 
   app.get('/api/admin/money', async () => {
@@ -764,7 +1034,7 @@ export async function adminRoutes(app: FastifyInstance) {
     }));
   });
 
-  // 6. Image Uploads (for poster images, icons, etc.)
+  // 6. Image Uploads (magic-byte validated, PNG/JPG/WebP, 5MB max)
   app.post('/api/admin/upload', async (req, reply) => {
     const schema = z.object({
       imageBase64: z.string(),
@@ -774,43 +1044,51 @@ export async function adminRoutes(app: FastifyInstance) {
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.status(400).send({ error: 'Image base64 data is required' });
 
-    const { imageBase64, fileName } = parsed.data;
     try {
-      const matches = imageBase64.match(/^data:image\/([a-zA-Z0-9]+);base64,(.+)$/);
-      if (!matches) {
-        return reply.status(400).send({ error: 'Invalid image format. Expected data URI' });
-      }
-
-      const ext = matches[1] === 'jpeg' ? 'jpg' : matches[1];
-      const buffer = Buffer.from(matches[2], 'base64');
-      const uploadsDir = getUploadsDir();
-
-      const cleanBase = fileName ? fileName.replace(/[^a-zA-Z0-9_-]/g, '') : 'img';
-      const fileTarget = `${cleanBase}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
-      fs.writeFileSync(path.join(uploadsDir, fileTarget), buffer);
-
-      return { url: `/uploads/${fileTarget}` };
+      const url = saveAdminImageUpload(parsed.data.imageBase64, parsed.data.fileName);
+      return { url };
     } catch (err: any) {
-      return reply.status(500).send({ error: err.message || 'Upload failed' });
+      return reply.status(400).send({ error: err.message || 'Upload failed' });
     }
   });
 
-  // 7. Push notification subscribe
+  // 7. Push notifications: key, subscribe (upsert), unsubscribe, test
+  app.get('/api/admin/push/public-key', async (req, reply) => {
+    const publicKey = getVapidPublicKey();
+    if (!publicKey) return reply.status(503).send({ error: 'Push is not configured on the server.' });
+    return { publicKey, devices: countSubscriptions() };
+  });
+
+  const pushSubscriptionSchema = z.object({
+    endpoint: z.string().url().max(2048).refine(u => u.startsWith('https://'), 'Endpoint must be https'),
+    keys: z.object({
+      p256dh: z.string().min(1).max(256),
+      auth: z.string().min(1).max(128),
+    }),
+  });
+
   app.post('/api/admin/push/subscribe', async (req, reply) => {
-    const schema = z.object({
-      endpoint: z.string(),
-      keys: z.any()
-    });
-
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return reply.status(400).send('Invalid');
-
-    db.insert(pushSubscriptionsTable).values({
-      endpoint: parsed.data.endpoint,
-      keysJson: JSON.stringify(parsed.data.keys)
-    }).run();
-
+    const parsed = pushSubscriptionSchema.safeParse(req.body);
+    if (!parsed.success) return reply.status(400).send({ error: 'Invalid push subscription' });
+    const id = saveSubscription(parsed.data.endpoint, parsed.data.keys);
+    logAudit('admin', 'push_subscribe', 'push_subscription', id);
     return { success: true };
+  });
+
+  app.post('/api/admin/push/unsubscribe', async (req, reply) => {
+    const parsed = z.object({ endpoint: z.string().max(2048) }).safeParse(req.body);
+    if (!parsed.success) return reply.status(400).send({ error: 'Invalid request' });
+    removeSubscription(parsed.data.endpoint);
+    return { success: true };
+  });
+
+  app.post('/api/admin/push/test', async () => {
+    const delivered = await sendPushNotification({
+      title: 'Notifications are on',
+      body: 'You will get a prompt 4 hours before each appointment.',
+      data: { url: '/adminme/' },
+    });
+    return { delivered };
   });
 
   // 8. Today Screen & Dashboard Data
@@ -879,7 +1157,11 @@ export async function adminRoutes(app: FastifyInstance) {
     .from(paymentsTable)
     .leftJoin(sessionsTable, eq(paymentsTable.sessionId, sessionsTable.id))
     .leftJoin(clientsTable, eq(sessionsTable.clientId, clientsTable.id))
-    .where(and(eq(paymentsTable.verified, false), ne(paymentsTable.method, 'rejected')))
+    .where(and(
+      eq(paymentsTable.verified, false),
+      ne(paymentsTable.status, 'rejected'),
+      ne(paymentsTable.method, 'rejected')
+    ))
     .all()
     .map(p => ({
       id: p.payment.id,
@@ -890,21 +1172,26 @@ export async function adminRoutes(app: FastifyInstance) {
       paidAt: p.payment.paidAt,
       timing: calculatePaymentTiming(p.payment.paidAt, p.payment.createdAt),
       session: p.session,
-      client: p.client,
+      client: sanitizeClientForAdmin(p.client),
     }));
 
-    // Unapplied payments (payments where sessionId is null)
+    // Unapplied payments (payments where sessionId is null, e.g. paid after hold expired)
     const unappliedPayments = db.select({
       payment: paymentsTable,
     })
     .from(paymentsTable)
-    .where(and(isNull(paymentsTable.sessionId), eq(paymentsTable.verified, false), ne(paymentsTable.method, 'rejected')))
+    .where(and(
+      isNull(paymentsTable.sessionId),
+      ne(paymentsTable.status, 'rejected'),
+      ne(paymentsTable.method, 'rejected')
+    ))
     .all()
     .map(p => ({
       id: p.payment.id,
       provider: p.payment.provider,
       reference: p.payment.reference,
       amountCents: p.payment.amountCents,
+      verified: p.payment.verified,
       paidAt: p.payment.paidAt,
       screenshotPath: p.payment.screenshotPath,
     }));
@@ -960,7 +1247,7 @@ export async function adminRoutes(app: FastifyInstance) {
     };
   });
 
-  // 9. Session Attendance Status Update
+  // 9. Session Attendance Status Update (validates state transition; never auto-verifies payments)
   app.post('/api/admin/sessions/:id/attendance', async (req, reply) => {
     const paramsSchema = z.object({ id: z.coerce.number().int() });
     const bodySchema = z.object({ status: z.enum(['attended', 'no_show', 'confirmed', 'cancelled']) });
@@ -970,6 +1257,24 @@ export async function adminRoutes(app: FastifyInstance) {
 
     if (!params.success || !body.success) return reply.status(400).send({ error: 'Invalid status update parameters' });
 
+    const [existing] = db.select().from(sessionsTable).where(eq(sessionsTable.id, params.data.id)).all();
+    if (!existing) return reply.status(404).send({ error: 'Session not found' });
+
+    if (
+      body.data.status === 'confirmed' &&
+      ['held', 'awaiting_payment', 'needs_review'].includes(existing.status)
+    ) {
+      return reply.status(400).send({
+        error: 'Use Payment Review to confirm unpaid or pending-review bookings.',
+      });
+    }
+
+    try {
+      assertValidSessionTransition(existing.status, body.data.status);
+    } catch (err: any) {
+      return reply.status(400).send({ error: err.message });
+    }
+
     const [updated] = db.update(sessionsTable)
       .set({
         status: body.data.status,
@@ -978,13 +1283,6 @@ export async function adminRoutes(app: FastifyInstance) {
       .where(eq(sessionsTable.id, params.data.id))
       .returning()
       .all();
-
-    if (body.data.status === 'confirmed') {
-      db.update(paymentsTable)
-        .set({ verified: true, method: 'manual', paidAt: new Date() })
-        .where(eq(paymentsTable.sessionId, params.data.id))
-        .run();
-    }
 
     if (body.data.status === 'cancelled' && updated) {
       db.insert(sessionChangesTable).values({
@@ -996,6 +1294,7 @@ export async function adminRoutes(app: FastifyInstance) {
       }).run();
     }
 
+    logAudit('admin', `attendance_${body.data.status}`, 'session', params.data.id);
     return { success: true, session: updated };
   });
 
@@ -1123,14 +1422,62 @@ export async function adminRoutes(app: FastifyInstance) {
       : [];
 
     return {
-      ...client,
+      ...sanitizeClientForAdmin(client),
       sessions,
       payments,
       changes,
     };
   });
 
-  // 12. Client Delete & Anonymization
+  // 11b. Client Data Export (JSON or CSV)
+  app.get('/api/admin/clients/:id/export', async (req, reply) => {
+    const paramsSchema = z.object({ id: z.coerce.number().int() });
+    const querySchema = z.object({ format: z.enum(['json', 'csv']).default('json') });
+    const params = paramsSchema.safeParse(req.params);
+    const query = querySchema.safeParse(req.query);
+    if (!params.success || !query.success) return reply.status(400).send({ error: 'Invalid export parameters' });
+
+    const [client] = db.select().from(clientsTable).where(eq(clientsTable.id, params.data.id)).all();
+    if (!client) return reply.status(404).send({ error: 'Client not found' });
+
+    const sessions = db.select().from(sessionsTable)
+      .where(eq(sessionsTable.clientId, client.id))
+      .orderBy(desc(sessionsTable.startUtc))
+      .all();
+
+    const payments = db.select({ payment: paymentsTable })
+      .from(paymentsTable)
+      .leftJoin(sessionsTable, eq(paymentsTable.sessionId, sessionsTable.id))
+      .where(eq(sessionsTable.clientId, client.id))
+      .all()
+      .map(p => p.payment);
+
+    const safeClient = sanitizeClientForAdmin(client);
+    logAudit('admin', 'export_client', 'client', client.id);
+
+    if (query.data.format === 'csv') {
+      const header = 'recordType,id,dateUtc,statusOrProvider,amountOrDuration,reference\n';
+      const sessionRows = sessions.map(s =>
+        `session,${s.id},${new Date(s.startUtc).toISOString()},${s.status},${s.durationMin}min,`
+      );
+      const paymentRows = payments.map(p =>
+        `payment,${p.id},${p.paidAt ? new Date(p.paidAt).toISOString() : ''},${p.provider},${(p.amountCents / 100).toFixed(2)},${p.reference}`
+      );
+      reply.header('Content-Type', 'text/csv; charset=utf-8');
+      reply.header('Content-Disposition', `attachment; filename="${client.publicId}-export.csv"`);
+      return header + [...sessionRows, ...paymentRows].join('\n');
+    }
+
+    reply.header('Content-Disposition', `attachment; filename="${client.publicId}-export.json"`);
+    return {
+      exportedAt: new Date().toISOString(),
+      client: safeClient,
+      sessions,
+      payments,
+    };
+  });
+
+  // 12. Client Delete & Anonymization (clears all PII and auth credentials, keeps income totals)
   app.delete('/api/admin/clients/:id', async (req, reply) => {
     const paramsSchema = z.object({ id: z.coerce.number().int() });
     const params = paramsSchema.safeParse(req.params);
@@ -1144,11 +1491,16 @@ export async function adminRoutes(app: FastifyInstance) {
         note: null,
         guardianName: null,
         bookingToken: null,
+        passwordHash: null,
+        googleId: null,
+        resetToken: null,
+        resetTokenExpiresAt: null,
         deletedAt: new Date(),
       })
       .where(eq(clientsTable.id, params.data.id))
       .run();
 
+    logAudit('admin', 'delete_client', 'client', params.data.id);
     return { success: true, message: 'Client anonymized and deleted' };
   });
 
@@ -1202,7 +1554,7 @@ export async function adminRoutes(app: FastifyInstance) {
       providerMap[payment.provider].totalCents += amount;
       providerMap[payment.provider].count += 1;
 
-      const dayKey = paidDate.toISOString().slice(0, 10);
+      const dayKey = new Date(paidDate.getTime() + eatOffsetMs).toISOString().slice(0, 10);
       if (!dailyMap[dayKey]) {
         dailyMap[dayKey] = { amountCents: 0, count: 0 };
       }
@@ -1230,6 +1582,7 @@ export async function adminRoutes(app: FastifyInstance) {
         reference: p.payment.reference,
         amountCents: p.payment.amountCents,
         method: p.payment.method,
+        overpaid: p.payment.overpaid,
         paidAt: p.payment.paidAt,
         clientName: p.client?.displayName || 'Unknown Client',
         clientPublicId: p.client?.publicId || '-',
@@ -1237,15 +1590,15 @@ export async function adminRoutes(app: FastifyInstance) {
     };
   });
 
-  // 14. Recurring Weekly Series Creation
+  // 14. Recurring Weekly Series Creation (Addis-time UTC+3 math + clash/holiday flagging)
   app.post('/api/admin/series', async (req, reply) => {
     const schema = z.object({
       clientId: z.number().int(),
       weekday: z.number().int().min(0).max(6),
-      startLocalTime: z.string(),
-      durationMin: z.number().int().default(60),
-      startsOn: z.string(),
-      endsOn: z.string().optional(),
+      startLocalTime: z.string().regex(/^\d{2}:\d{2}$/),
+      durationMin: z.number().int().min(30).max(180).default(60),
+      startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}/),
+      endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}/).optional(),
     });
 
     const parsed = schema.safeParse(req.body);
@@ -1261,42 +1614,15 @@ export async function adminRoutes(app: FastifyInstance) {
       active: true,
     }).returning().all();
 
-    const startDate = new Date(parsed.data.startsOn);
-    const horizon = new Date();
-    horizon.setDate(horizon.getDate() + 30);
-    const endDate = parsed.data.endsOn ? new Date(parsed.data.endsOn) : horizon;
-    const finalEnd = endDate < horizon ? endDate : horizon;
+    const { created, clashes } = await materializeSeries(series.id);
 
-    const [timeH, timeM] = parsed.data.startLocalTime.split(':').map(Number);
-    const cur = new Date(startDate);
-    const createdSessions = [];
-
-    while (cur <= finalEnd) {
-      if (cur.getDay() === parsed.data.weekday) {
-        const year = cur.getFullYear();
-        const month = cur.getMonth();
-        const date = cur.getDate();
-        const sessionUtc = new Date(Date.UTC(year, month, date, timeH - 3, timeM, 0));
-
-        if (sessionUtc > new Date()) {
-          const [s] = db.insert(sessionsTable).values({
-            clientId: parsed.data.clientId,
-            seriesId: series.id,
-            startUtc: sessionUtc,
-            durationMin: parsed.data.durationMin,
-            status: 'confirmed',
-            source: 'series',
-            feeDueCents: 0,
-            feeWaived: true,
-            originalStartUtc: sessionUtc,
-          }).returning().all();
-          createdSessions.push(s);
-        }
-      }
-      cur.setDate(cur.getDate() + 1);
-    }
-
-    return { success: true, series, materializedCount: createdSessions.length };
+    logAudit('admin', 'create_series', 'series', series.id);
+    return {
+      success: true,
+      series,
+      materializedCount: created,
+      clashes,
+    };
   });
 
   // 15. Holidays Management
@@ -1339,7 +1665,7 @@ export async function adminRoutes(app: FastifyInstance) {
     return { success: true };
   });
 
-  // 16. Universal File & Document Upload
+  // 16. Universal File & Document Upload (allow-listed + magic-byte validated + 5MB max)
   app.post('/api/admin/upload-file', async (req, reply) => {
     const schema = z.object({
       fileBase64: z.string(),
@@ -1350,44 +1676,10 @@ export async function adminRoutes(app: FastifyInstance) {
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.status(400).send({ error: 'fileBase64 and fileName are required' });
 
-    const { fileBase64, fileName } = parsed.data;
     try {
-      const nameExt = path.extname(fileName).replace('.', '').toLowerCase();
-      let ext = nameExt || 'pdf';
-      let base64Data = fileBase64;
-
-      const dataUriMatch = fileBase64.match(/^data:([^;]+);base64,(.+)$/);
-      if (dataUriMatch) {
-        const mime = dataUriMatch[1].toLowerCase();
-        base64Data = dataUriMatch[2];
-        if (mime.includes('pdf')) ext = 'pdf';
-        else if (mime.includes('wordprocessingml') || mime.includes('docx')) ext = 'docx';
-        else if (mime.includes('msword')) ext = 'doc';
-        else if (mime.includes('png')) ext = 'png';
-        else if (mime.includes('jpeg') || mime.includes('jpg')) ext = 'jpg';
-        else if (mime.includes('webp')) ext = 'webp';
-        else if (mime.includes('csv')) ext = 'csv';
-        else if (mime.includes('text/plain')) ext = 'txt';
-      }
-
-      const buffer = Buffer.from(base64Data, 'base64');
-      const uploadsDir = getUploadsDir();
-
-      const safeBase = path.basename(fileName, path.extname(fileName)).replace(/[^a-zA-Z0-9_-]/g, '_');
-      const fileTarget = `${safeBase}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
-      fs.writeFileSync(path.join(uploadsDir, fileTarget), buffer);
-
-      const sizeKb = buffer.length / 1024;
-      const fileSize = sizeKb > 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${Math.round(sizeKb)} KB`;
-
-      return {
-        url: `/uploads/${fileTarget}`,
-        fileName: `${safeBase}.${ext}`,
-        fileSize,
-        fileType: ext,
-      };
+      return saveAdminDocumentUpload(parsed.data.fileBase64, parsed.data.fileName);
     } catch (err: any) {
-      return reply.status(500).send({ error: err.message || 'File upload failed' });
+      return reply.status(400).send({ error: err.message || 'File upload failed' });
     }
   });
 

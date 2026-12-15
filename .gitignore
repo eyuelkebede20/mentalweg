@@ -10,7 +10,9 @@ dist-cpanel/
 dist-cpanel-verifier/
 *.zip
 admin/dist/
+admin/dev-dist/
 public-app/dist/
+public-app/dev-dist/
 verifier-api/dist/
 
 # SQLite databases
@@ -39,3 +41,8 @@ npm-debug.log*
 # OS metadata
 Thumbs.db
 .DS_Store
+
+# Runtime secrets and private data written next to the database
+vapid.json
+private-receipts/
+backups/

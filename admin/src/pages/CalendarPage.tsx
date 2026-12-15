@@ -548,8 +548,8 @@ export default function CalendarPage() {
       body: JSON.stringify({
         startUtc: info.event.start?.toISOString()
       })
-    }).then(r => r.json()).then(data => {
-      if (data.id) {
+    }).then(async r => ({ ok: r.ok, data: await r.json().catch(() => ({})) })).then(({ ok, data }) => {
+      if (ok && data.id) {
         loadSessions();
         showToast('Session moved to new time.');
         // Prompt "Let client know?"
@@ -563,8 +563,11 @@ export default function CalendarPage() {
         });
       } else {
         info.revert();
-        showToast('Conflict or error moving session.', 'error');
+        showToast(data.error || 'Conflict or error moving session.', 'error');
       }
+    }).catch(() => {
+      info.revert();
+      showToast('Network error moving session.', 'error');
     });
   };
 
@@ -581,14 +584,17 @@ export default function CalendarPage() {
       body: JSON.stringify({
         durationMin: newDurationMin
       })
-    }).then(r => r.json()).then(data => {
-      if (data.id) {
+    }).then(async r => ({ ok: r.ok, data: await r.json().catch(() => ({})) })).then(({ ok, data }) => {
+      if (ok && data.id) {
         loadSessions();
         showToast(`Duration adjusted to ${newDurationMin} minutes.`);
       } else {
         info.revert();
-        showToast('Error resizing session.', 'error');
+        showToast(data.error || 'Error resizing session.', 'error');
       }
+    }).catch(() => {
+      info.revert();
+      showToast('Network error resizing session.', 'error');
     });
   };
 
@@ -873,6 +879,7 @@ export default function CalendarPage() {
           ref={calendarRef}
           plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
           initialView={calendarView}
+          firstDay={1}
           headerToolbar={false}
           allDaySlot={false}
           slotMinTime="08:00:00"

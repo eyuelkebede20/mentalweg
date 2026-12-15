@@ -59,7 +59,6 @@ COPY package*.json ./
 COPY src/ ./src/
 COPY drizzle/ ./drizzle/
 COPY scripts/ ./scripts/
-COPY verifier-api/ ./verifier-api/
 
 # Copy compiled frontend distributions
 COPY --from=build-public /app/public-app/dist ./public-app/dist

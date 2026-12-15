@@ -37,14 +37,22 @@ const envSchema = z.object({
   SMTP_PASS: z.string().default(''),
   VAPID_PUBLIC_KEY: z.string().optional(),
   VAPID_PRIVATE_KEY: z.string().optional(),
+  VAPID_SUBJECT: z.string().optional(),
+  // Nightly encrypted backup. Disabled unless BACKUP_KEY is set (32+ chars).
+  BACKUP_KEY: z.preprocess(v => (v === '' ? undefined : v), z.string().min(32).optional()),
+  BACKUP_DIR: z.preprocess(v => (v === '' ? undefined : v), z.string().optional()),
+  BACKUP_KEEP: z.coerce.number().int().min(1).default(14),
   VERIFIER_BASE_URL: z.string().url().default('https://verifier.senaycreatives.com'),
   VERIFIER_API_KEY: z.string().default('placeholder-verifier-key'),
   DATA_DIR: z.string().default('./data'),
   TURNSTILE_SECRET: z.string().optional(),
+  GOOGLE_CLIENT_ID: z.string().optional(),
   PORT: z.coerce.number().int().default(3000),
   ADMIN_INITIAL_EMAIL: z.string().email().optional(),
   ADMIN_INITIAL_PASSWORD: z.string().min(6).optional(),
 });
+
+export const DEFAULT_SESSION_SECRET = 'yerasweg-default-session-secret-change-in-production-32chars';
 
 const parsedEnv = envSchema.safeParse(process.env);
 

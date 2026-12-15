@@ -38,9 +38,18 @@ export default function PatientAuthPage({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
 
+  // Google sign-in is offered only when the server has a real client ID configured
+  const [googleClientId, setGoogleClientId] = useState<string | null>(null);
+  useEffect(() => {
+    fetch('/api/public/config')
+      .then(r => (r.ok ? r.json() : null))
+      .then(cfg => setGoogleClientId(cfg?.googleClientId || null))
+      .catch(() => setGoogleClientId(null));
+  }, []);
+
   // Load Google Identity Services script
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !googleClientId) return;
     const existing = document.getElementById('google-gsi-client');
     if (!existing) {
       const script = document.createElement('script');
@@ -50,7 +59,7 @@ export default function PatientAuthPage({
       script.defer = true;
       document.body.appendChild(script);
     }
-  }, []);
+  }, [googleClientId]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -204,34 +213,22 @@ export default function PatientAuthPage({
     }
   };
 
-  // Simulates or triggers Google One Tap / Sign-in prompt
+  // Triggers the Google sign-in prompt (only shown when a client ID is configured)
   const handleGoogleSignInClick = () => {
     const win = window as any;
-    if (win.google && win.google.accounts && win.google.accounts.id) {
-      try {
-        win.google.accounts.id.initialize({
-          client_id: '1043818320491-dummygoogleclientid.apps.googleusercontent.com',
-          callback: (response: any) => {
-            if (response.credential) {
-              handleGoogleCredentialResponse(response.credential);
-            }
-          }
-        });
-        win.google.accounts.id.prompt();
-        return;
-      } catch (err) {
-        console.warn('Google prompt fallback:', err);
+    if (!googleClientId || !win.google?.accounts?.id) {
+      setErrorMsg('Google sign-in is still loading. Please try again in a moment.');
+      return;
+    }
+    win.google.accounts.id.initialize({
+      client_id: googleClientId,
+      callback: (response: any) => {
+        if (response.credential) {
+          handleGoogleCredentialResponse(response.credential);
+        }
       }
-    }
-
-    // Interactive fallback for environment without configured Google Client ID
-    const mockEmail = prompt('Enter Google Account email for verified OIDC authentication test:', email || 'client@gmail.com');
-    if (mockEmail) {
-      const mockName = mockEmail.split('@')[0];
-      const payload = { sub: `google-${Date.now()}`, email: mockEmail, name: mockName };
-      const mockJwt = `header.${btoa(JSON.stringify(payload))}.signature`;
-      handleGoogleCredentialResponse(mockJwt);
-    }
+    });
+    win.google.accounts.id.prompt();
   };
 
   return (
@@ -403,7 +400,8 @@ export default function PatientAuthPage({
               {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : 'Sign In to Portal'}
             </button>
 
-            {/* Google OIDC Button */}
+            {/* Google OIDC Button (hidden unless the server has GOOGLE_CLIENT_ID) */}
+            {googleClientId && (<>
             <div style={{ position: 'relative', textAlign: 'center', margin: '1.25rem 0' }}>
               <div style={{ borderTop: '1px solid var(--line)', position: 'absolute', top: '50%', width: '100%' }} />
               <span style={{ position: 'relative', background: 'var(--card)', padding: '0 10px', fontSize: '12px', color: 'var(--mut)' }}>
@@ -426,6 +424,7 @@ export default function PatientAuthPage({
               </svg>
               <span>Continue with Google</span>
             </button>
+            </>)}
 
             <div style={{ textAlign: 'center', fontSize: '13px', color: 'var(--mut)' }}>
               Need a patient account?{' '}

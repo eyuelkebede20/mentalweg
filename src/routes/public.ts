@@ -1,17 +1,27 @@
 import { FastifyInstance } from 'fastify';
+import { env } from '../env';
 import { z } from 'zod';
 import { db } from '../db';
 import { sessionsTable, clientsTable, paymentsTable, postsTable, materialsTable, sessionChangesTable } from '../db/schema';
 import { eq, and, desc, sql, gte, isNull, inArray } from 'drizzle-orm';
 import { getSettings } from '../services/settings.service';
-import { createHold } from '../services/hold.service';
+import { createHold, computeSchedulingFeeCents } from '../services/hold.service';
 import { verifyReceipt } from '../services/verifier.service';
-import { getAvailableSlots } from '../services/slot.service';
-import { sanitizeText, sanitizeEmail, normalizeEthiopianPhone, checkDuplicateOrNearReference } from '../utils/sanitize';
-import fs from 'fs';
-import path from 'path';
+import { assertSlotBookable, getAvailableSlots, SlotValidationError } from '../services/slot.service';
+import { assertValidSessionTransition } from '../services/sessionState.service';
+import {
+  PaymentProviderSchema,
+  checkGlobalReferenceDuplicate,
+  validateVerifiedReceiver,
+  validateVerifiedReceiptDate,
+  applyVerifiedPaymentToSession,
+} from '../services/payment.service';
+import { sendPushNotification } from '../services/notification.service';
+import { sendAppointmentConfirmation, sendRescheduleConfirmation } from '../services/appointmentEmail.service';
+import { sanitizeText, sanitizeEmail, normalizeEthiopianPhone } from '../utils/sanitize';
+import { saveReceiptScreenshot } from '../utils/upload';
+import { createRateLimitHook } from '../utils/rateLimit';
 import crypto from 'crypto';
-import { getUploadsDir } from '../utils/paths';
 
 function formatUnverifiedBookingError(verifyRes: any): string {
   if (verifyRes?.code === 'GEO_BLOCKED') {
@@ -23,8 +33,18 @@ function formatUnverifiedBookingError(verifyRes: any): string {
   return 'The payment reference could not be verified automatically by the banking system. Please upload a clear receipt screenshot for manual verification, or check your reference number.';
 }
 
+function safeCompareSecret(a?: string | null, b?: string | null): boolean {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 export async function publicRoutes(app: FastifyInstance) {
-  
+  const slotsRateLimit = createRateLimitHook({ max: 60, windowMs: 60 * 1000, keyPrefix: 'pub-slots' });
+  const bookingRateLimit = createRateLimitHook({ max: 15, windowMs: 5 * 60 * 1000, keyPrefix: 'pub-book' });
+
   // Public practice config for landing page & booking
   app.get('/api/public/config', async (req, reply) => {
     reply.header('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
@@ -32,6 +52,7 @@ export async function publicRoutes(app: FastifyInstance) {
     reply.header('Expires', '0');
     const settings = await getSettings();
     return {
+      googleClientId: env.GOOGLE_CLIENT_ID || null,
       practiceName: settings.practiceName,
       iconUrl: settings.iconUrl,
       practitionerName: settings.practitionerName || 'Dr. Hana Almaz',
@@ -58,35 +79,42 @@ export async function publicRoutes(app: FastifyInstance) {
       rescheduleWindowWeeks: settings.rescheduleWindowWeeks ?? 4,
       allowClientCancellation: settings.allowClientCancellation ?? false,
       cancellationPolicyText: settings.cancellationPolicyText || 'Appointments cannot be rescheduled or cancelled within 7 days of the scheduled time. For urgent adjustments, please contact the practice directly.',
+      consentText: settings.consentText,
+      consentVersion: settings.consentVersion,
     };
   });
 
-  // Get available 1-hour slots
-  app.get('/api/public/slots', async (req, reply) => {
+  // Get available slots
+  app.get('/api/public/slots', { preHandler: slotsRateLimit }, async (req, reply) => {
     const querySchema = z.object({
       from: z.string(),
       to: z.string(),
-      duration: z.coerce.number().default(60)
+      duration: z.coerce.number().int().min(30).max(180).default(60),
     });
 
     const parsed = querySchema.safeParse(req.query);
-    if (!parsed.success) return reply.status(400).send(parsed.error);
+    if (!parsed.success) return reply.status(400).send({ error: 'Invalid slot query parameters' });
 
     const { from, to, duration } = parsed.data;
-    const slots = await getAvailableSlots(new Date(from), new Date(to), duration);
+    const fromDate = new Date(from);
+    const toDate = new Date(to);
+    if (isNaN(fromDate.getTime()) || isNaN(toDate.getTime())) {
+      return reply.status(400).send({ error: 'Invalid date range' });
+    }
+    const slots = await getAvailableSlots(fromDate, toDate, duration);
     return slots;
   });
 
-  // Book a session with payment proof & sanitized details
-  app.post('/api/public/booking', async (req, reply) => {
+  // Hold-first endpoint (creates a race-safe hold and returns holdSecret + fee + accounts)
+  app.post('/api/public/holds', { preHandler: bookingRateLimit }, async (req, reply) => {
     const schema = z.object({
       clientName: z.string().min(1, 'Name is required').max(100),
       clientPhone: z.string().min(1, 'Phone is required').max(30),
       clientEmail: z.string().optional(),
+      guardianName: z.string().max(100).optional(),
       startUtc: z.string().min(1, 'Start time is required'),
-      provider: z.string().min(1, 'Payment provider is required'),
-      reference: z.string().min(1, 'Payment reference is required').max(100),
-      screenshotBase64: z.string().optional(),
+      durationMin: z.number().int().optional(),
+      consentAccepted: z.boolean().optional(),
     });
 
     const parsed = schema.safeParse(req.body);
@@ -94,12 +122,79 @@ export async function publicRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid input' });
     }
 
-    const { clientName, clientPhone, clientEmail, startUtc, provider, reference, screenshotBase64 } = parsed.data;
+    const cleanName = sanitizeText(parsed.data.clientName);
+    const cleanEmail = sanitizeEmail(parsed.data.clientEmail);
+    const cleanGuardian = parsed.data.guardianName ? sanitizeText(parsed.data.guardianName) : undefined;
+    let normalizedPhone: string;
+    try {
+      normalizedPhone = normalizeEthiopianPhone(parsed.data.clientPhone);
+    } catch (err: any) {
+      return reply.status(400).send({ error: err.message || 'Invalid Ethiopian phone number' });
+    }
+    if (!cleanName) {
+      return reply.status(400).send({ error: 'Please provide a valid name.' });
+    }
+
+    const settings = await getSettings();
+    const offeredDurations = settings.durationsOffered?.length ? settings.durationsOffered : [60];
+    const requestedDuration = parsed.data.durationMin ?? offeredDurations[0];
+    if (!offeredDurations.includes(requestedDuration)) {
+      return reply.status(400).send({ error: `Unsupported session duration (${requestedDuration} min).` });
+    }
+
+    try {
+      const { client, session } = await createHold({
+        displayName: cleanName,
+        phoneE164: normalizedPhone,
+        email: cleanEmail,
+        guardianName: cleanGuardian,
+        startUtc: new Date(parsed.data.startUtc),
+        durationMin: requestedDuration,
+        consentVersion: parsed.data.consentAccepted ? settings.consentVersion : undefined,
+      });
+
+      return {
+        success: true,
+        sessionId: session.id,
+        holdSecret: session.holdSecret,
+        holdExpiresAt: session.holdExpiresAt,
+        clientPublicId: client.publicId,
+        feeDueCents: session.feeDueCents,
+        feeEtb: Math.round(session.feeDueCents / 100),
+        paymentAccounts: (settings.paymentAccounts || []).filter(a => a.active),
+      };
+    } catch (err: any) {
+      return reply.status(400).send({ error: err.message || 'The chosen slot is no longer available.' });
+    }
+  });
+
+  // Book a session with payment proof & sanitized details
+  app.post('/api/public/booking', { preHandler: bookingRateLimit }, async (req, reply) => {
+    const schema = z.object({
+      clientName: z.string().min(1, 'Name is required').max(100),
+      clientPhone: z.string().min(1, 'Phone is required').max(30),
+      clientEmail: z.string().optional(),
+      guardianName: z.string().max(100).optional(),
+      startUtc: z.string().min(1, 'Start time is required'),
+      durationMin: z.number().int().optional(),
+      provider: PaymentProviderSchema,
+      reference: z.string().min(1, 'Payment reference is required').max(100),
+      screenshotBase64: z.string().optional(),
+      consentAccepted: z.boolean().optional(),
+    });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid input' });
+    }
+
+    const { clientName, clientPhone, clientEmail, guardianName, startUtc, provider, reference, screenshotBase64 } = parsed.data;
 
     // 1. Sanitize text and normalize phone
     const cleanName = sanitizeText(clientName);
     const cleanReference = sanitizeText(reference);
     const cleanEmail = sanitizeEmail(clientEmail);
+    const cleanGuardian = guardianName ? sanitizeText(guardianName) : undefined;
     let normalizedPhone: string;
     try {
       normalizedPhone = normalizeEthiopianPhone(clientPhone);
@@ -114,46 +209,35 @@ export async function publicRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: 'Please provide a valid payment reference.' });
     }
 
-    // 2. Replay & Near-Duplicate protection
-    const allExistingReferences = db.select({ reference: paymentsTable.reference })
-      .from(paymentsTable)
-      .where(eq(paymentsTable.provider, provider))
-      .all()
-      .map(p => p.reference);
-
-    const dupCheck = checkDuplicateOrNearReference(cleanReference, allExistingReferences);
-
+    // 2. Global Replay & Near-Duplicate protection across ALL providers
+    const dupCheck = checkGlobalReferenceDuplicate(cleanReference);
     if (dupCheck.isDuplicate) {
       return reply.status(400).send({ error: 'This payment reference has already been submitted.' });
     }
-
     if (dupCheck.isNearDuplicate) {
-      return reply.status(400).send({ 
-        error: 'Invalid or duplicate reference. This reference is too similar to an already registered transaction (differing by only 1-2 characters). Please check your receipt.' 
+      return reply.status(400).send({
+        error: 'Invalid or duplicate reference. This reference is too similar to an already registered transaction (differing by only 1-2 characters). Please check your receipt.'
       });
     }
 
-    // 3. Handle optional screenshot upload (base64 image)
+    // 3. Validate & store optional screenshot strictly in private receipts directory
     let screenshotPath: string | undefined = undefined;
-    if (screenshotBase64 && screenshotBase64.startsWith('data:image/')) {
+    if (screenshotBase64) {
       try {
-        const matches = screenshotBase64.match(/^data:image\/([a-zA-Z0-9]+);base64,(.+)$/);
-        if (matches) {
-          const ext = matches[1] === 'jpeg' ? 'jpg' : matches[1];
-          const buffer = Buffer.from(matches[2], 'base64');
-          const uploadsDir = getUploadsDir();
-          const filename = `receipt_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${ext}`;
-          fs.writeFileSync(path.join(uploadsDir, filename), buffer);
-          screenshotPath = `/uploads/${filename}`;
-        }
-      } catch (err) {
-        console.error('Failed to save receipt image:', err);
+        screenshotPath = saveReceiptScreenshot(screenshotBase64);
+      } catch (err: any) {
+        return reply.status(400).send({ error: err.message || 'Invalid receipt screenshot.' });
       }
     }
 
-    // 4. Create Hold & Client
+    // 4. Create Hold & Client (enforces working hours, holidays, blocks, horizon, overlap)
     const settings = await getSettings();
-    const defaultDurationMin = settings.durationsOffered?.[0] || 60;
+    const offeredDurations = settings.durationsOffered?.length ? settings.durationsOffered : [60];
+    const durationMin = parsed.data.durationMin ?? offeredDurations[0];
+    if (!offeredDurations.includes(durationMin)) {
+      return reply.status(400).send({ error: `Unsupported session duration (${durationMin} min).` });
+    }
+
     const startDate = new Date(startUtc);
     let holdResult;
     try {
@@ -161,8 +245,10 @@ export async function publicRoutes(app: FastifyInstance) {
         displayName: cleanName,
         phoneE164: normalizedPhone,
         email: cleanEmail,
+        guardianName: cleanGuardian,
         startUtc: startDate,
-        durationMin: defaultDurationMin,
+        durationMin,
+        consentVersion: parsed.data.consentAccepted ? settings.consentVersion : undefined,
       });
     } catch (err: any) {
       return reply.status(400).send({ error: err.message || 'The chosen slot is no longer available.' });
@@ -171,9 +257,9 @@ export async function publicRoutes(app: FastifyInstance) {
     const { client, session } = holdResult;
     const expectedCents = session.feeDueCents;
 
-    const currentAccount = (settings.paymentAccounts || []).find(a => a.provider.toLowerCase() === provider.toLowerCase());
+    const currentAccount = (settings.paymentAccounts || []).find(a => a.provider.toLowerCase() === provider);
     const accountDigits = currentAccount?.accountNumber ? currentAccount.accountNumber.replace(/\D/g, '') : '';
-    const suffix = provider.toLowerCase() === 'cbe' ? accountDigits.slice(-8) : accountDigits.slice(-5);
+    const suffix = provider === 'cbe' ? accountDigits.slice(-8) : accountDigits.slice(-5);
 
     // 5. Verify payment through verifier service
     let verifyRes: any = { verified: false, amountCents: 0 };
@@ -185,17 +271,33 @@ export async function publicRoutes(app: FastifyInstance) {
         receiverAccount: currentAccount?.accountNumber,
         receiverName: currentAccount?.holderName
       });
-    } catch (e) {
-      // If verifier fails or network timeout, treat as unverified for manual review
+    } catch {
       verifyRes = { verified: false, amountCents: 0 };
     }
 
-    // Canonical transaction number duplicate check
-    if (verifyRes.verified && verifyRes.transactionNumber) {
-      const canonicalDup = checkDuplicateOrNearReference(verifyRes.transactionNumber, allExistingReferences);
-      if (canonicalDup.isDuplicate) {
+    // Validate receiver & date when verifier reports verified
+    if (verifyRes.verified) {
+      if (verifyRes.transactionNumber) {
+        const canonicalDup = checkGlobalReferenceDuplicate(verifyRes.transactionNumber);
+        if (canonicalDup.isDuplicate) {
+          db.delete(sessionsTable).where(eq(sessionsTable.id, session.id)).run();
+          return reply.status(400).send({ error: 'This payment transaction has already been registered on another booking.' });
+        }
+      }
+
+      const receiverCheck = validateVerifiedReceiver(verifyRes, provider, settings);
+      if (!receiverCheck.valid) {
         db.delete(sessionsTable).where(eq(sessionsTable.id, session.id)).run();
-        return reply.status(400).send({ error: 'This payment transaction has already been registered on another booking.' });
+        return reply.status(400).send({ error: receiverCheck.reason });
+      }
+
+      const dateCheck = validateVerifiedReceiptDate(verifyRes, {
+        isSubsequentPayment: false,
+        holdDurationMin: settings.holdDurationMin,
+      });
+      if (!dateCheck.valid) {
+        db.delete(sessionsTable).where(eq(sessionsTable.id, session.id)).run();
+        return reply.status(400).send({ error: dateCheck.reason });
       }
     }
 
@@ -208,91 +310,103 @@ export async function publicRoutes(app: FastifyInstance) {
       });
     }
 
-    let finalStatus = 'awaiting_payment';
-    let isPaymentVerified = false;
-
-    // Extract exact transaction number, date, and verified money
     const txNumber = (verifyRes.verified && verifyRes.transactionNumber ? verifyRes.transactionNumber : cleanReference).trim();
     const txDate = verifyRes.verified && verifyRes.date ? new Date(verifyRes.date) : new Date();
     const verifiedAmountCents = typeof verifyRes.amountCents === 'number' ? verifyRes.amountCents : 0;
     const receiverAccount = verifyRes.receiverAccount || currentAccount?.accountNumber || null;
     const rawResponseJson = JSON.stringify(verifyRes.raw || {});
 
-    // Check existing verified payments on this session (if any)
-    const existingVerifiedPayments = db.select()
-      .from(paymentsTable)
-      .where(and(eq(paymentsTable.sessionId, session.id), eq(paymentsTable.verified, true)))
-      .all();
-    const previousVerifiedCents = existingVerifiedPayments.reduce((sum, p) => sum + p.amountCents, 0);
+    try {
+      const txResult = db.transaction((tx) => {
+        if (verifyRes.verified) {
+          const applied = applyVerifiedPaymentToSession(tx, {
+            sessionId: session.id,
+            expectedCents,
+            provider,
+            reference: txNumber,
+            amountCents: verifiedAmountCents,
+            receiverAccount,
+            paidAt: txDate,
+            method: 'auto',
+            rawResponseJson,
+            screenshotPath,
+          });
 
-    let message = 'Your booking proof has been submitted and is pending verification.';
+          const message = applied.finalStatus === 'confirmed'
+            ? 'Your booking is confirmed!'
+            : `You have paid ${(applied.totalVerifiedCents / 100).toFixed(0)} ETB of ${(expectedCents / 100).toFixed(0)} ETB (timely rate). Please transfer the remaining ${((expectedCents - applied.totalVerifiedCents) / 100).toFixed(0)} ETB to complete confirmation.`;
 
-    if (verifyRes.verified) {
-      isPaymentVerified = true;
-      const totalVerifiedCents = previousVerifiedCents + verifiedAmountCents;
+          return {
+            payment: applied.payment,
+            finalStatus: applied.finalStatus,
+            message,
+          };
+        }
 
-      // 1. Check with the timely rate (hourly rate x duration x scheduling percent)
-      if (totalVerifiedCents >= expectedCents) {
-        finalStatus = 'confirmed';
-        message = 'Your booking is confirmed!';
-      } else {
-        // Partial payment: status stays awaiting_payment, hold remains alive
-        finalStatus = 'awaiting_payment';
-        const remainingCents = expectedCents - totalVerifiedCents;
-        message = `You have paid ${(totalVerifiedCents / 100).toFixed(0)} ETB of ${(expectedCents / 100).toFixed(0)} ETB (timely rate). Please transfer the remaining ${(remainingCents / 100).toFixed(0)} ETB to complete confirmation.`;
+        // Unverified with screenshot -> needs_review, store amountCents = 0 until verified/confirmed
+        const [payment] = tx.insert(paymentsTable).values({
+          sessionId: session.id,
+          provider,
+          reference: txNumber,
+          amountCents: 0,
+          receiverAccount,
+          paidAt: null,
+          verified: false,
+          status: 'pending',
+          overpaid: false,
+          method: 'manual',
+          rawResponseJson,
+          screenshotPath,
+        }).returning().all();
+
+        tx.update(sessionsTable)
+          .set({ status: 'needs_review' })
+          .where(eq(sessionsTable.id, session.id))
+          .run();
+
+        return {
+          payment,
+          finalStatus: 'needs_review',
+          message: 'Your booking proof has been submitted and is pending verification.',
+        };
+      });
+
+      if (txResult.finalStatus === 'confirmed') {
+        sendAppointmentConfirmation(session.id).catch(() => {});
       }
-    } else {
-      // Flag for manual review / receipt inspection by admin
-      finalStatus = 'needs_review';
-      message = 'Your booking proof has been submitted and is pending verification.';
+
+      return {
+        success: true,
+        sessionId: session.id,
+        holdSecret: session.holdSecret,
+        status: txResult.finalStatus,
+        clientPublicId: client.publicId,
+        message: txResult.message,
+        paymentId: txResult.payment.id,
+        slotStartUtc: session.startUtc,
+        amountPaidEtb: txResult.payment.amountCents / 100,
+        timelyRateEtb: expectedCents / 100,
+        transactionNumber: txNumber,
+        transactionDate: txDate.toISOString(),
+      };
+    } catch (err: any) {
+      db.delete(sessionsTable).where(eq(sessionsTable.id, session.id)).run();
+      if (String(err?.message || '').includes('UNIQUE')) {
+        return reply.status(400).send({ error: 'This payment reference has already been submitted.' });
+      }
+      throw err;
     }
-
-    // 6. Record payment in database: transaction number, date, and verified money
-    const [payment] = db.insert(paymentsTable).values({
-      sessionId: session.id,
-      provider,
-      reference: txNumber,
-      amountCents: verifyRes.verified ? verifiedAmountCents : expectedCents,
-      receiverAccount,
-      paidAt: txDate,
-      verified: isPaymentVerified,
-      method: isPaymentVerified ? 'auto' : 'manual',
-      rawResponseJson,
-      screenshotPath,
-    }).returning().all();
-
-    // 7. Update session status
-    db.update(sessionsTable)
-      .set({
-        status: finalStatus,
-        holdExpiresAt: finalStatus === 'confirmed' ? null : session.holdExpiresAt,
-      })
-      .where(eq(sessionsTable.id, session.id))
-      .run();
-
-    return {
-      success: true,
-      sessionId: session.id,
-      status: finalStatus,
-      clientPublicId: client.publicId,
-      message,
-      paymentId: payment.id,
-      slotStartUtc: session.startUtc,
-      amountPaidEtb: (payment.amountCents / 100),
-      timelyRateEtb: (expectedCents / 100),
-      transactionNumber: txNumber,
-      transactionDate: txDate.toISOString(),
-    };
   });
 
-  // Submit an additional or subsequent payment for an existing session (e.g. partial payment completion)
-  app.post('/api/public/booking/:id/payment', async (req, reply) => {
+  // Submit an additional or subsequent payment for an existing held/awaiting_payment session
+  app.post('/api/public/booking/:id/payment', { preHandler: bookingRateLimit }, async (req, reply) => {
     const paramsSchema = z.object({ id: z.coerce.number().int() });
     const params = paramsSchema.safeParse(req.params);
     if (!params.success) return reply.status(400).send({ error: 'Invalid session ID' });
 
     const schema = z.object({
-      provider: z.string().min(1, 'Payment provider is required'),
+      holdSecret: z.string().min(10, 'Hold verification token is required'),
+      provider: PaymentProviderSchema,
       reference: z.string().min(1, 'Payment reference is required').max(100),
       phoneNumber: z.string().optional(),
       screenshotBase64: z.string().optional(),
@@ -307,56 +421,44 @@ export async function publicRoutes(app: FastifyInstance) {
     const [session] = db.select().from(sessionsTable).where(eq(sessionsTable.id, sessionId)).all();
     if (!session) return reply.status(404).send({ error: 'Session not found' });
 
-    if (session.status === 'cancelled' || session.status === 'expired') {
-      return reply.status(400).send({ error: 'This session hold has expired or been cancelled. Please book a new slot.' });
+    if (!safeCompareSecret(session.holdSecret, parsed.data.holdSecret)) {
+      return reply.status(403).send({ error: 'Invalid or missing hold authorization token.' });
+    }
+
+    if (session.status !== 'held' && session.status !== 'awaiting_payment') {
+      return reply.status(400).send({ error: `Cannot attach payment to a session with status "${session.status}".` });
     }
 
     const [client] = db.select().from(clientsTable).where(eq(clientsTable.id, session.clientId)).all();
-
     const { provider, reference, phoneNumber, screenshotBase64 } = parsed.data;
     const cleanReference = sanitizeText(reference);
     if (!cleanReference) return reply.status(400).send({ error: 'Invalid reference' });
 
-    // Replay & Near-Duplicate protection
-    const allExistingReferences = db.select({ reference: paymentsTable.reference })
-      .from(paymentsTable)
-      .where(eq(paymentsTable.provider, provider))
-      .all()
-      .map(p => p.reference);
-
-    const dupCheck = checkDuplicateOrNearReference(cleanReference, allExistingReferences);
+    // Global Replay & Near-Duplicate protection across all providers
+    const dupCheck = checkGlobalReferenceDuplicate(cleanReference);
     if (dupCheck.isDuplicate) {
       return reply.status(400).send({ error: 'This payment reference has already been submitted.' });
     }
     if (dupCheck.isNearDuplicate) {
-      return reply.status(400).send({ 
-        error: 'Invalid or duplicate reference. This reference is too similar to an already registered transaction (differing by only 1-2 characters). Please check your receipt.' 
+      return reply.status(400).send({
+        error: 'Invalid or duplicate reference. This reference is too similar to an already registered transaction (differing by only 1-2 characters). Please check your receipt.'
       });
     }
 
-    // Screenshot handling
     let screenshotPath: string | undefined = undefined;
-    if (screenshotBase64 && screenshotBase64.startsWith('data:image/')) {
+    if (screenshotBase64) {
       try {
-        const matches = screenshotBase64.match(/^data:image\/([a-zA-Z0-9]+);base64,(.+)$/);
-        if (matches) {
-          const ext = matches[1] === 'jpeg' ? 'jpg' : matches[1];
-          const buffer = Buffer.from(matches[2], 'base64');
-          const uploadsDir = getUploadsDir();
-          const filename = `receipt_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${ext}`;
-          fs.writeFileSync(path.join(uploadsDir, filename), buffer);
-          screenshotPath = `/uploads/${filename}`;
-        }
-      } catch (err) {
-        console.error('Failed to save receipt image:', err);
+        screenshotPath = saveReceiptScreenshot(screenshotBase64);
+      } catch (err: any) {
+        return reply.status(400).send({ error: err.message || 'Invalid receipt screenshot.' });
       }
     }
 
     const settings = await getSettings();
     const expectedCents = session.feeDueCents;
-    const currentAccount = (settings.paymentAccounts || []).find(a => a.provider.toLowerCase() === provider.toLowerCase());
+    const currentAccount = (settings.paymentAccounts || []).find(a => a.provider.toLowerCase() === provider);
     const accountDigits = currentAccount?.accountNumber ? currentAccount.accountNumber.replace(/\D/g, '') : '';
-    const suffix = provider.toLowerCase() === 'cbe' ? accountDigits.slice(-8) : accountDigits.slice(-5);
+    const suffix = provider === 'cbe' ? accountDigits.slice(-8) : accountDigits.slice(-5);
 
     let verifyRes: any = { verified: false, amountCents: 0 };
     try {
@@ -371,11 +473,72 @@ export async function publicRoutes(app: FastifyInstance) {
       verifyRes = { verified: false, amountCents: 0 };
     }
 
-    // Canonical transaction number duplicate check
-    if (verifyRes.verified && verifyRes.transactionNumber) {
-      const canonicalDup = checkDuplicateOrNearReference(verifyRes.transactionNumber, allExistingReferences);
-      if (canonicalDup.isDuplicate) {
-        return reply.status(400).send({ error: 'This payment transaction has already been registered on another booking.' });
+    // Check hold expiration AFTER verifying receipt so verified late money is recorded as unapplied
+    const isExpired = Boolean(session.holdExpiresAt && new Date(session.holdExpiresAt).getTime() < Date.now());
+    if (isExpired) {
+      db.update(sessionsTable)
+        .set({ status: 'expired' })
+        .where(eq(sessionsTable.id, session.id))
+        .run();
+
+      if (verifyRes.verified) {
+        const canonicalTx = (verifyRes.transactionNumber || cleanReference).trim();
+        const canonicalDup = checkGlobalReferenceDuplicate(canonicalTx);
+        const receiverCheck = validateVerifiedReceiver(verifyRes, provider, settings);
+        const dateCheck = validateVerifiedReceiptDate(verifyRes, {
+          sessionCreatedAt: session.createdAt,
+          isSubsequentPayment: true,
+        });
+
+        if (!canonicalDup.isDuplicate && receiverCheck.valid && dateCheck.valid) {
+          db.insert(paymentsTable).values({
+            sessionId: null, // unapplied payment: hold expired
+            provider,
+            reference: canonicalTx,
+            amountCents: typeof verifyRes.amountCents === 'number' ? verifyRes.amountCents : 0,
+            receiverAccount: verifyRes.receiverAccount || currentAccount?.accountNumber || null,
+            paidAt: dateCheck.paidAt || new Date(),
+            verified: true,
+            status: 'verified',
+            overpaid: false,
+            method: 'auto',
+            rawResponseJson: JSON.stringify({
+              ...(verifyRes.raw || {}),
+              unappliedReason: 'hold_expired',
+              originalSessionId: session.id,
+              clientId: session.clientId,
+            }),
+            screenshotPath,
+          }).run();
+
+          return reply.status(400).send({
+            error: 'Your hold expired before confirmation. Your verified payment has been saved as an unapplied payment for review — please start a new booking or contact the practice.',
+          });
+        }
+      }
+
+      return reply.status(400).send({ error: 'This session hold has expired. Please book a new slot.' });
+    }
+
+    if (verifyRes.verified) {
+      if (verifyRes.transactionNumber) {
+        const canonicalDup = checkGlobalReferenceDuplicate(verifyRes.transactionNumber);
+        if (canonicalDup.isDuplicate) {
+          return reply.status(400).send({ error: 'This payment transaction has already been registered on another booking.' });
+        }
+      }
+
+      const receiverCheck = validateVerifiedReceiver(verifyRes, provider, settings);
+      if (!receiverCheck.valid) {
+        return reply.status(400).send({ error: receiverCheck.reason });
+      }
+
+      const dateCheck = validateVerifiedReceiptDate(verifyRes, {
+        sessionCreatedAt: session.createdAt,
+        isSubsequentPayment: true,
+      });
+      if (!dateCheck.valid) {
+        return reply.status(400).send({ error: dateCheck.reason });
       }
     }
 
@@ -392,66 +555,76 @@ export async function publicRoutes(app: FastifyInstance) {
     const receiverAccount = verifyRes.receiverAccount || currentAccount?.accountNumber || null;
     const rawResponseJson = JSON.stringify(verifyRes.raw || {});
 
-    const existingVerifiedPayments = db.select()
-      .from(paymentsTable)
-      .where(and(eq(paymentsTable.sessionId, session.id), eq(paymentsTable.verified, true)))
-      .all();
-    const previousVerifiedCents = existingVerifiedPayments.reduce((sum, p) => sum + p.amountCents, 0);
+    try {
+      const txResult = db.transaction((tx) => {
+        if (verifyRes.verified) {
+          const applied = applyVerifiedPaymentToSession(tx, {
+            sessionId: session.id,
+            expectedCents,
+            provider,
+            reference: txNumber,
+            amountCents: verifiedAmountCents,
+            receiverAccount,
+            paidAt: txDate,
+            method: 'auto',
+            rawResponseJson,
+            screenshotPath,
+          });
+          const message = applied.finalStatus === 'confirmed'
+            ? 'Your booking is confirmed!'
+            : `You have paid ${(applied.totalVerifiedCents / 100).toFixed(0)} ETB of ${(expectedCents / 100).toFixed(0)} ETB (timely rate). Please transfer the remaining ${((expectedCents - applied.totalVerifiedCents) / 100).toFixed(0)} ETB to complete your confirmation.`;
+          return { payment: applied.payment, finalStatus: applied.finalStatus, message };
+        }
 
-    let finalStatus = session.status;
-    let isPaymentVerified = false;
-    let message = 'Your payment proof has been submitted and is pending verification.';
+        const [payment] = tx.insert(paymentsTable).values({
+          sessionId: session.id,
+          provider,
+          reference: txNumber,
+          amountCents: 0,
+          receiverAccount,
+          paidAt: null,
+          verified: false,
+          status: 'pending',
+          overpaid: false,
+          method: 'manual',
+          rawResponseJson,
+          screenshotPath,
+        }).returning().all();
 
-    if (verifyRes.verified) {
-      isPaymentVerified = true;
-      const totalVerifiedCents = previousVerifiedCents + verifiedAmountCents;
+        tx.update(sessionsTable)
+          .set({ status: 'needs_review' })
+          .where(eq(sessionsTable.id, session.id))
+          .run();
 
-      // 1. Check with timely rate
-      if (totalVerifiedCents >= expectedCents) {
-        finalStatus = 'confirmed';
-        message = 'Your booking is confirmed!';
-      } else {
-        finalStatus = 'awaiting_payment';
-        const remainingCents = expectedCents - totalVerifiedCents;
-        message = `You have paid ${(totalVerifiedCents / 100).toFixed(0)} ETB of ${(expectedCents / 100).toFixed(0)} ETB (timely rate). Please transfer the remaining ${(remainingCents / 100).toFixed(0)} ETB to complete your confirmation.`;
+        return {
+          payment,
+          finalStatus: 'needs_review',
+          message: 'Your payment proof has been submitted and is pending verification.',
+        };
+      });
+
+      if (txResult.finalStatus === 'confirmed') {
+        sendAppointmentConfirmation(session.id).catch(() => {});
       }
-    } else {
-      finalStatus = 'needs_review';
+
+      return {
+        success: true,
+        sessionId: session.id,
+        status: txResult.finalStatus,
+        clientPublicId: client?.publicId,
+        message: txResult.message,
+        paymentId: txResult.payment.id,
+        amountPaidEtb: txResult.payment.amountCents / 100,
+        timelyRateEtb: expectedCents / 100,
+        transactionNumber: txNumber,
+        transactionDate: txDate.toISOString(),
+      };
+    } catch (err: any) {
+      if (String(err?.message || '').includes('UNIQUE')) {
+        return reply.status(400).send({ error: 'This payment reference has already been submitted.' });
+      }
+      throw err;
     }
-
-    const [payment] = db.insert(paymentsTable).values({
-      sessionId: session.id,
-      provider,
-      reference: txNumber,
-      amountCents: verifyRes.verified ? verifiedAmountCents : expectedCents,
-      receiverAccount,
-      paidAt: txDate,
-      verified: isPaymentVerified,
-      method: isPaymentVerified ? 'auto' : 'manual',
-      rawResponseJson,
-      screenshotPath,
-    }).returning().all();
-
-    db.update(sessionsTable)
-      .set({
-        status: finalStatus,
-        holdExpiresAt: finalStatus === 'confirmed' ? null : session.holdExpiresAt,
-      })
-      .where(eq(sessionsTable.id, session.id))
-      .run();
-
-    return {
-      success: true,
-      sessionId: session.id,
-      status: finalStatus,
-      clientPublicId: client?.publicId,
-      message,
-      paymentId: payment.id,
-      amountPaidEtb: (payment.amountCents / 100),
-      timelyRateEtb: (expectedCents / 100),
-      transactionNumber: txNumber,
-      transactionDate: txDate.toISOString(),
-    };
   });
 
   // Public Blog Articles
@@ -527,7 +700,6 @@ export async function publicRoutes(app: FastifyInstance) {
     const settings = await getSettings();
     const now = new Date();
 
-    // Fetch upcoming sessions for this client (excluding expired or cancelled)
     const upcomingSessions = db.select().from(sessionsTable).where(
       and(
         eq(sessionsTable.clientId, client.id),
@@ -558,8 +730,8 @@ export async function publicRoutes(app: FastifyInstance) {
         daysUntilSession: Math.max(0, Math.floor(diffDays)),
         canReschedule,
         canCancel,
-        lockReason: !canReschedule 
-          ? `Changes locked within ${leadTimeDays} days of appointment` 
+        lockReason: !canReschedule
+          ? `Changes locked within ${leadTimeDays} days of appointment`
           : null,
       };
     });
@@ -588,11 +760,11 @@ export async function publicRoutes(app: FastifyInstance) {
     };
   });
 
-  // 2. Get available slots for verified client rescheduling (horizon: settings.rescheduleWindowWeeks)
+  // 2. Get available slots for verified client rescheduling
   app.get('/api/m/:token/slots', async (req, reply) => {
     const paramsSchema = z.object({ token: z.string().min(1) });
     const querySchema = z.object({
-      duration: z.coerce.number().default(60),
+      duration: z.coerce.number().int().min(30).max(180).default(60),
     });
 
     const params = paramsSchema.safeParse(req.params);
@@ -623,7 +795,7 @@ export async function publicRoutes(app: FastifyInstance) {
     return { slots, windowWeeks };
   });
 
-  // 3. Reschedule an appointment
+  // 3. Reschedule an appointment (transactional, validates slot rules, preserves status)
   app.post('/api/m/:token/sessions/:id/reschedule', async (req, reply) => {
     const paramsSchema = z.object({
       token: z.string().min(1),
@@ -652,89 +824,93 @@ export async function publicRoutes(app: FastifyInstance) {
       return reply.status(404).send({ error: 'Verified access link not found or invalid.' });
     }
 
-    const session = db.select().from(sessionsTable).where(
-      and(
-        eq(sessionsTable.id, params.data.id),
-        eq(sessionsTable.clientId, client.id)
-      )
-    ).all()[0];
-
-    if (!session) {
-      return reply.status(404).send({ error: 'Session not found for this client.' });
-    }
-
-    if (session.status === 'cancelled') {
-      return reply.status(400).send({ error: 'Cancelled sessions cannot be rescheduled.' });
-    }
-
     const settings = await getSettings();
     const leadTimeDays = settings.rescheduleLeadTimeDays ?? 7;
-    const now = new Date();
-    const sessionStart = new Date(session.startUtc);
-    const diffMs = sessionStart.getTime() - now.getTime();
-    const diffDays = diffMs / (1000 * 60 * 60 * 24);
-
-    if (diffDays < leadTimeDays) {
-      return reply.status(400).send({
-        error: `Appointments cannot be rescheduled within ${leadTimeDays} days of the scheduled time. Rescheduling is currently locked online. Please contact the practice directly.`,
-        locked: true,
-        leadTimeDays,
-      });
-    }
-
+    const windowWeeks = settings.rescheduleWindowWeeks ?? 4;
     const newStart = new Date(body.data.newStartUtc);
-    if (isNaN(newStart.getTime()) || newStart.getTime() <= now.getTime()) {
-      return reply.status(400).send({ error: 'Please choose a valid future appointment time.' });
-    }
 
-    const maxHorizonDays = (settings.rescheduleWindowWeeks ?? 4) * 7;
-    const maxHorizonDate = new Date();
-    maxHorizonDate.setDate(maxHorizonDate.getDate() + maxHorizonDays);
-    if (newStart.getTime() > maxHorizonDate.getTime()) {
-      return reply.status(400).send({ error: `You can only reschedule within the next ${settings.rescheduleWindowWeeks ?? 4} weeks.` });
-    }
+    try {
+      const result = db.transaction((tx) => {
+        const session = tx.select().from(sessionsTable).where(
+          and(
+            eq(sessionsTable.id, params.data.id),
+            eq(sessionsTable.clientId, client.id)
+          )
+        ).all()[0];
 
-    // Verify slot availability with buffer
-    const dayStart = new Date(newStart);
-    dayStart.setUTCHours(0, 0, 0, 0);
-    const dayEnd = new Date(newStart);
-    dayEnd.setUTCHours(23, 59, 59, 999);
-    const slots = await getAvailableSlots(dayStart, dayEnd, session.durationMin);
+        if (!session) {
+          throw Object.assign(new Error('Session not found for this client.'), { statusCode: 404 });
+        }
+        if (session.status === 'cancelled' || session.status === 'expired' || session.status === 'attended') {
+          throw Object.assign(new Error(`Sessions with status "${session.status}" cannot be rescheduled.`), { statusCode: 400 });
+        }
 
-    const slotMatches = slots.some(s => Math.abs(new Date(s.startUtc).getTime() - newStart.getTime()) < 60000);
-    if (!slotMatches) {
-      return reply.status(400).send({
-        error: 'The selected slot is unavailable or clashes with operating hours/buffer. Please select another slot.',
+        const now = new Date();
+        const sessionStart = new Date(session.startUtc);
+        const diffDays = (sessionStart.getTime() - now.getTime()) / (1000 * 60 * 60 * 24);
+        if (diffDays < leadTimeDays) {
+          throw Object.assign(
+            new Error(`Appointments cannot be rescheduled within ${leadTimeDays} days of the scheduled time. Rescheduling is currently locked online. Please contact the practice directly.`),
+            { statusCode: 400, locked: true, leadTimeDays }
+          );
+        }
+
+        if (isNaN(newStart.getTime()) || newStart.getTime() <= now.getTime()) {
+          throw Object.assign(new Error('Please choose a valid future appointment time.'), { statusCode: 400 });
+        }
+
+        assertSlotBookable(tx, newStart, session.durationMin, {
+          excludeSessionId: session.id,
+          settings,
+          maxHorizonDays: windowWeeks * 7,
+          skipNotice: true,
+        });
+
+        const oldStartUtc = session.startUtc;
+
+        // Preserve status (never promote unpaid sessions to confirmed on reschedule)
+        tx.update(sessionsTable)
+          .set({ startUtc: newStart })
+          .where(eq(sessionsTable.id, session.id))
+          .run();
+
+        tx.insert(sessionChangesTable).values({
+          sessionId: session.id,
+          fromStartUtc: oldStartUtc,
+          toStartUtc: newStart,
+          by: 'client',
+          at: new Date(),
+        }).run();
+
+        return { sessionId: session.id, oldStartUtc };
+      });
+
+      // Notify practitioner (neutral text, no PII)
+      sendPushNotification({
+        title: 'Appointment Rescheduled',
+        body: 'A client rescheduled an upcoming appointment. Open Today to review.',
+        data: { sessionId: result.sessionId, url: '/adminme/' },
+      }).catch(() => {});
+      sendRescheduleConfirmation(result.sessionId, new Date(result.oldStartUtc)).catch(() => {});
+
+      return {
+        success: true,
+        message: 'Your appointment has been successfully rescheduled.',
+        sessionId: result.sessionId,
+        previousStartUtc: result.oldStartUtc,
+        newStartUtc: newStart,
+      };
+    } catch (err: any) {
+      if (err instanceof SlotValidationError) {
+        return reply.status(400).send({
+          error: 'The selected slot is unavailable or clashes with operating hours/buffer. Please select another slot.',
+        });
+      }
+      return reply.status(err.statusCode || 400).send({
+        error: err.message || 'Unable to reschedule appointment.',
+        ...(err.locked ? { locked: true, leadTimeDays: err.leadTimeDays } : {}),
       });
     }
-
-    const oldStartUtc = session.startUtc;
-
-    // Execute update in db
-    db.update(sessionsTable)
-      .set({
-        startUtc: newStart,
-        status: 'confirmed',
-      })
-      .where(eq(sessionsTable.id, session.id))
-      .run();
-
-    // Log the change in sessionChangesTable with by: 'client'
-    db.insert(sessionChangesTable).values({
-      sessionId: session.id,
-      fromStartUtc: oldStartUtc,
-      toStartUtc: newStart,
-      by: 'client',
-      at: new Date(),
-    }).run();
-
-    return {
-      success: true,
-      message: 'Your appointment has been successfully rescheduled.',
-      sessionId: session.id,
-      previousStartUtc: oldStartUtc,
-      newStartUtc: newStart,
-    };
   });
 
   // 4. Cancel an appointment (if permitted by policy)
@@ -780,8 +956,7 @@ export async function publicRoutes(app: FastifyInstance) {
     const leadTimeDays = settings.rescheduleLeadTimeDays ?? 7;
     const now = new Date();
     const sessionStart = new Date(session.startUtc);
-    const diffMs = sessionStart.getTime() - now.getTime();
-    const diffDays = diffMs / (1000 * 60 * 60 * 24);
+    const diffDays = (sessionStart.getTime() - now.getTime()) / (1000 * 60 * 60 * 24);
 
     if (diffDays < leadTimeDays) {
       return reply.status(400).send({
@@ -790,22 +965,31 @@ export async function publicRoutes(app: FastifyInstance) {
       });
     }
 
-    db.update(sessionsTable)
-      .set({ status: 'cancelled' })
-      .where(eq(sessionsTable.id, session.id))
-      .run();
+    try {
+      assertValidSessionTransition(session.status, 'cancelled');
+    } catch (err: any) {
+      return reply.status(400).send({ error: err.message });
+    }
 
-    db.insert(sessionChangesTable).values({
-      sessionId: session.id,
-      fromStartUtc: session.startUtc,
-      toStartUtc: session.startUtc,
-      by: 'client',
-      at: new Date(),
-    }).run();
+    db.transaction((tx) => {
+      tx.update(sessionsTable)
+        .set({ status: 'cancelled' })
+        .where(eq(sessionsTable.id, session.id))
+        .run();
+
+      tx.insert(sessionChangesTable).values({
+        sessionId: session.id,
+        fromStartUtc: session.startUtc,
+        toStartUtc: session.startUtc,
+        by: 'client',
+        at: new Date(),
+      }).run();
+    });
 
     return {
       success: true,
       message: 'Your appointment has been cancelled.',
+      sessionId: session.id,
     };
   });
 }

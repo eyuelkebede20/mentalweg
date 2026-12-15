@@ -3,6 +3,7 @@ import { db } from '../src/db';
 import { clientsTable, sessionsTable, sessionChangesTable, settingsTable } from '../src/db/schema';
 import { buildApp } from '../src/app';
 import { updateSettings } from '../src/services/settings.service';
+import { loginTestAdmin } from './helpers';
 
 describe('Reschedule and Cancellation Policy', () => {
   let app: any;
@@ -218,9 +219,11 @@ describe('Reschedule and Cancellation Policy', () => {
     }).returning();
 
     // Admin cancel override
+    const adminCookies = await loginTestAdmin(app);
     const res = await app.inject({
       method: 'DELETE',
       url: `/api/admin/sessions/${session.id}`,
+      cookies: adminCookies,
     });
 
     expect(res.statusCode).toBe(200);

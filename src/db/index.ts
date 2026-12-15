@@ -18,6 +18,7 @@ try {
 const dbPath = path.join(resolvedDbDir, 'data.db');
 const sqlite = new Database(dbPath);
 sqlite.pragma('journal_mode = WAL');
+sqlite.pragma('foreign_keys = ON');
 
 // Self-healing schema migration: ensure all tables exist on boot
 sqlite.exec(`
@@ -27,6 +28,15 @@ sqlite.exec(`
     password_hash TEXT NOT NULL,
     notes_key_salt TEXT,
     notes_key_check TEXT,
+    reset_token TEXT,
+    reset_token_expires_at INTEGER,
+    created_at INTEGER DEFAULT (strftime('%s', 'now')) NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS admin_sessions (
+    id TEXT PRIMARY KEY NOT NULL,
+    admin_id INTEGER NOT NULL REFERENCES admin(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL,
     created_at INTEGER DEFAULT (strftime('%s', 'now')) NOT NULL
   );
 
@@ -103,6 +113,7 @@ sqlite.exec(`
     fee_due_cents INTEGER NOT NULL,
     fee_waived INTEGER DEFAULT 0 NOT NULL,
     hold_expires_at INTEGER,
+    hold_secret TEXT,
     original_start_utc INTEGER,
     consent_accepted_at INTEGER,
     consent_version TEXT,
@@ -128,6 +139,8 @@ sqlite.exec(`
     receiver_account TEXT,
     paid_at INTEGER,
     verified INTEGER DEFAULT 0 NOT NULL,
+    status TEXT DEFAULT 'pending' NOT NULL,
+    overpaid INTEGER DEFAULT 0 NOT NULL,
     method TEXT NOT NULL,
     raw_response_json TEXT,
     screenshot_path TEXT,
@@ -193,11 +206,29 @@ sqlite.exec(`
   );
 `);
 
-// Safe incremental columns for clients table (patient authentication & approval)
+// Safe incremental columns for clients, admin, sessions, payments tables
 try { sqlite.exec("ALTER TABLE clients ADD COLUMN password_hash TEXT;"); } catch {}
 try { sqlite.exec("ALTER TABLE clients ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'approved';"); } catch {}
 try { sqlite.exec("ALTER TABLE clients ADD COLUMN google_id TEXT;"); } catch {}
 try { sqlite.exec("ALTER TABLE clients ADD COLUMN reset_token TEXT;"); } catch {}
 try { sqlite.exec("ALTER TABLE clients ADD COLUMN reset_token_expires_at INTEGER;"); } catch {}
+try { sqlite.exec("ALTER TABLE admin ADD COLUMN reset_token TEXT;"); } catch {}
+try { sqlite.exec("ALTER TABLE admin ADD COLUMN reset_token_expires_at INTEGER;"); } catch {}
+try { sqlite.exec("ALTER TABLE sessions ADD COLUMN hold_secret TEXT;"); } catch {}
+try { sqlite.exec("ALTER TABLE payments ADD COLUMN status TEXT NOT NULL DEFAULT 'pending';"); } catch {}
+try { sqlite.exec("ALTER TABLE payments ADD COLUMN overpaid INTEGER NOT NULL DEFAULT 0;"); } catch {}
+try {
+  sqlite.exec(`
+    UPDATE payments
+    SET status = CASE
+      WHEN method = 'rejected' THEN 'rejected'
+      WHEN verified = 1 THEN 'verified'
+      ELSE 'pending'
+    END
+    WHERE status = 'pending' AND (verified = 1 OR method = 'rejected');
+  `);
+} catch {}
 
 export const db = drizzle(sqlite, { schema });
+export const rawSqlite = sqlite;
+export const databasePath = dbPath;

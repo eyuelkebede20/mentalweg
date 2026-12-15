@@ -48,6 +48,7 @@ export const SettingsSchema = z.object({
   bookingHorizonDays: z.number().default(30),
   minimumNoticeMin: z.number().default(0),
   holdDurationMin: z.number().default(20),
+  receiptRetentionDays: z.number().int().min(1).default(90),
   rescheduleLeadTimeDays: z.number().int().min(0).default(7),
   rescheduleWindowWeeks: z.number().int().min(1).default(4),
   allowClientCancellation: z.boolean().default(false),

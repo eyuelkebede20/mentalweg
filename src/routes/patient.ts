@@ -1,13 +1,17 @@
 import { FastifyInstance } from 'fastify';
+import { sendAppointmentConfirmation } from '../services/appointmentEmail.service';
 import { z } from 'zod';
 import { db } from '../db';
-import { clientsTable, sessionsTable, sessionChangesTable } from '../db/schema';
-import { eq, and, desc, gte, inArray, isNull, gt } from 'drizzle-orm';
-import { hashPassword, verifyPassword, generateResetToken } from '../services/auth.service';
+import { clientsTable, sessionsTable } from '../db/schema';
+import { eq, and, gte, inArray, isNull, gt } from 'drizzle-orm';
+import { hashPassword, verifyPassword, generateResetToken, shouldUseSecureCookie } from '../services/auth.service';
 import { sendPatientApprovalEmail, sendPatientPasswordResetEmail } from '../services/email.service';
 import { getSettings } from '../services/settings.service';
-import { getAvailableSlots } from '../services/slot.service';
+import { assertSlotBookable, SlotValidationError } from '../services/slot.service';
+import { computeSchedulingFeeCents } from '../services/hold.service';
 import { sanitizeText, sanitizeEmail, normalizeEthiopianPhone } from '../utils/sanitize';
+import { getNextClientPublicId } from '../utils/clientSanitize';
+import { createRateLimitHook } from '../utils/rateLimit';
 import { env } from '../env';
 import crypto from 'crypto';
 
@@ -23,54 +27,63 @@ export function getPatientFromSession(req: any): { clientId: number; email: stri
   }
 }
 
-async function getNextPublicId(): Promise<string> {
-  const rows = await db.select({ publicId: clientsTable.publicId }).from(clientsTable);
-  const nums = rows
-    .map(r => parseInt(r.publicId.replace(/\D/g, ''), 10))
-    .filter(n => !isNaN(n));
-  const nextNum = (nums.length ? Math.max(...nums) : 0) + 1;
-  return `C-${nextNum.toString().padStart(4, '0')}`;
-}
-
 async function verifyGoogleCredential(credential: string) {
+  // Without a configured client ID we cannot tell our tokens from tokens issued to other sites.
+  if (!env.GOOGLE_CLIENT_ID) {
+    throw new Error('Google sign-in is not configured.');
+  }
+  let res: Response;
   try {
-    const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${credential}`);
-    if (res.ok) {
-      const data: any = await res.json();
-      if (data.sub && data.email) {
-        return {
-          googleId: data.sub,
-          email: data.email,
-          name: data.name || data.given_name || 'Patient',
-        };
-      }
-    }
-  } catch (err) {
-    console.warn('[Google Auth] Verification endpoint failed, checking JWT payload fallback:', err);
+    res = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`,
+      { signal: AbortSignal.timeout(8000) }
+    );
+  } catch {
+    throw new Error('Could not reach Google authentication service.');
   }
 
-  // Fallback base64 decode for dev / test mock tokens
-  try {
-    const parts = credential.split('.');
-    if (parts.length === 3) {
-      const payload = JSON.parse(Buffer.from(parts[1], 'base64').toString('utf8'));
-      if (payload.sub && payload.email) {
-        return {
-          googleId: payload.sub,
-          email: payload.email,
-          name: payload.name || 'Patient',
-        };
-      }
-    }
-  } catch {}
+  if (!res.ok) {
+    throw new Error('Invalid or expired Google credential.');
+  }
 
-  throw new Error('Invalid or unverified Google token');
+  const data: any = await res.json().catch(() => null);
+  if (!data || !data.sub || !data.email) {
+    throw new Error('Google credential is missing required identity fields.');
+  }
+
+  const emailVerified = data.email_verified === true || data.email_verified === 'true';
+  if (!emailVerified) {
+    throw new Error('Google account email is not verified.');
+  }
+
+  if (data.aud !== env.GOOGLE_CLIENT_ID) {
+    throw new Error('Google credential audience mismatch.');
+  }
+
+  if (
+    data.iss &&
+    data.iss !== 'https://accounts.google.com' &&
+    data.iss !== 'accounts.google.com'
+  ) {
+    throw new Error('Invalid Google credential issuer.');
+  }
+
+  if (data.exp && Number(data.exp) * 1000 <= Date.now()) {
+    throw new Error('Google credential has expired.');
+  }
+
+  return {
+    googleId: String(data.sub),
+    email: String(data.email),
+    name: String(data.name || data.given_name || 'Patient'),
+  };
 }
 
 export async function patientRoutes(app: FastifyInstance) {
+  const authRateLimit = createRateLimitHook({ max: 15, windowMs: 15 * 60 * 1000, keyPrefix: 'patient-auth' });
 
   // 1. Patient Registration / Signup (Hidden from landing page, direct link only)
-  app.post('/api/patient/signup', async (req, reply) => {
+  app.post('/api/patient/signup', { preHandler: authRateLimit }, async (req, reply) => {
     const schema = z.object({
       displayName: z.string().min(2, 'Name must be at least 2 characters').max(100),
       email: z.string().email('Valid email is required'),
@@ -92,7 +105,6 @@ export async function patientRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: err.message || 'Invalid Ethiopian phone format (+251...)' });
     }
 
-    // Check if phone or email is already registered
     const existingByPhone = db.select().from(clientsTable).where(eq(clientsTable.phoneE164, normalizedPhone)).all()[0];
     if (existingByPhone && existingByPhone.passwordHash) {
       return reply.status(400).send({ error: 'An account with this phone number already exists. Please log in.' });
@@ -102,23 +114,27 @@ export async function patientRoutes(app: FastifyInstance) {
     if (existingByEmail && existingByEmail.passwordHash) {
       return reply.status(400).send({ error: 'An account with this email address already exists. Please log in.' });
     }
+    if (existingByEmail && existingByPhone && existingByEmail.id !== existingByPhone.id) {
+      return reply.status(400).send({ error: 'An account with this email address already exists.' });
+    }
 
     const pwdHash = await hashPassword(parsed.data.password);
     const token = crypto.randomBytes(16).toString('hex');
 
-    let client;
-    if (existingByPhone) {
-      // Upgrade existing client record created from guest booking
-      [client] = db.update(clientsTable).set({
-        displayName: cleanName,
-        email: cleanEmail || existingByPhone.email,
-        passwordHash: pwdHash,
-        approvalStatus: 'pending',
-        bookingToken: existingByPhone.bookingToken || token,
-      }).where(eq(clientsTable.id, existingByPhone.id)).returning().all();
-    } else {
-      const publicId = await getNextPublicId();
-      [client] = db.insert(clientsTable).values({
+    const client = db.transaction((tx) => {
+      if (existingByPhone) {
+        // Attach login credentials to existing guest client without overwriting their existing name/email
+        const [updated] = tx.update(clientsTable).set({
+          email: existingByPhone.email || cleanEmail,
+          passwordHash: pwdHash,
+          approvalStatus: 'pending',
+          bookingToken: existingByPhone.bookingToken || token,
+        }).where(eq(clientsTable.id, existingByPhone.id)).returning().all();
+        return updated;
+      }
+
+      const publicId = getNextClientPublicId(tx);
+      const [inserted] = tx.insert(clientsTable).values({
         publicId,
         displayName: cleanName,
         phoneE164: normalizedPhone,
@@ -128,7 +144,8 @@ export async function patientRoutes(app: FastifyInstance) {
         isVerified: false,
         bookingToken: token,
       }).returning().all();
-    }
+      return inserted;
+    });
 
     return {
       success: true,
@@ -144,7 +161,7 @@ export async function patientRoutes(app: FastifyInstance) {
   });
 
   // 2. Patient Login
-  app.post('/api/patient/login', async (req, reply) => {
+  app.post('/api/patient/login', { preHandler: authRateLimit }, async (req, reply) => {
     const schema = z.object({
       email: z.string().email(),
       password: z.string().min(1),
@@ -172,7 +189,6 @@ export async function patientRoutes(app: FastifyInstance) {
       return reply.status(401).send({ error: 'Invalid email or password.' });
     }
 
-    // Check Approval Status
     if (client.approvalStatus === 'pending') {
       return reply.status(403).send({
         error: 'Your account is currently pending clinical approval by Dr. Hana. You will receive an email notification as soon as your access is activated.',
@@ -187,14 +203,13 @@ export async function patientRoutes(app: FastifyInstance) {
       });
     }
 
-    // Set signed cookie
     const cookiePayload = JSON.stringify({ clientId: client.id, email: client.email });
     reply.setCookie('patient_session', cookiePayload, {
       path: '/',
       httpOnly: true,
-      secure: true,
+      secure: shouldUseSecureCookie(req),
       sameSite: 'lax',
-      maxAge: 30 * 24 * 60 * 60, // 30 days
+      maxAge: 30 * 24 * 60 * 60,
       signed: true,
     });
 
@@ -212,8 +227,8 @@ export async function patientRoutes(app: FastifyInstance) {
     };
   });
 
-  // 3. Google OIDC Authentication
-  app.post('/api/patient/auth/google', async (req, reply) => {
+  // 3. Google OIDC Authentication (verified via Google tokeninfo, never unsigned fallback)
+  app.post('/api/patient/auth/google', { preHandler: authRateLimit }, async (req, reply) => {
     const schema = z.object({
       credential: z.string().min(1, 'Google credential token is required'),
     });
@@ -233,7 +248,6 @@ export async function patientRoutes(app: FastifyInstance) {
     const { googleId, email, name } = googleProfile;
     const cleanEmail = sanitizeEmail(email);
 
-    // Check if client exists by googleId or email
     let client = db.select().from(clientsTable).where(
       and(eq(clientsTable.googleId, googleId), isNull(clientsTable.deletedAt))
     ).all()[0];
@@ -243,27 +257,28 @@ export async function patientRoutes(app: FastifyInstance) {
         and(eq(clientsTable.email, cleanEmail), isNull(clientsTable.deletedAt))
       ).all()[0];
       if (client) {
-        // Link googleId
         db.update(clientsTable).set({ googleId }).where(eq(clientsTable.id, client.id)).run();
       }
     }
 
     if (!client) {
-      // Create new Google patient account in pending approval status
-      const publicId = await getNextPublicId();
       const token = crypto.randomBytes(16).toString('hex');
-      const dummyPhone = `+251900${Date.now().toString().slice(-6)}`; // Temporary holder until updated
+      const placeholderPhone = `GOOGLE_${crypto.randomBytes(6).toString('hex')}`;
 
-      [client] = db.insert(clientsTable).values({
-        publicId,
-        displayName: sanitizeText(name) || 'Patient',
-        email: cleanEmail,
-        phoneE164: dummyPhone,
-        googleId,
-        approvalStatus: 'pending',
-        isVerified: false,
-        bookingToken: token,
-      }).returning().all();
+      client = db.transaction((tx) => {
+        const publicId = getNextClientPublicId(tx);
+        const [inserted] = tx.insert(clientsTable).values({
+          publicId,
+          displayName: sanitizeText(name) || 'Patient',
+          email: cleanEmail,
+          phoneE164: placeholderPhone,
+          googleId,
+          approvalStatus: 'pending',
+          isVerified: false,
+          bookingToken: token,
+        }).returning().all();
+        return inserted;
+      });
 
       return reply.status(202).send({
         success: true,
@@ -272,7 +287,6 @@ export async function patientRoutes(app: FastifyInstance) {
       });
     }
 
-    // Check approval status
     if (client.approvalStatus === 'pending') {
       return reply.status(403).send({
         error: 'Your account is pending clinical approval by Dr. Hana. You will receive an email once access is granted.',
@@ -287,12 +301,11 @@ export async function patientRoutes(app: FastifyInstance) {
       });
     }
 
-    // Set signed cookie
     const cookiePayload = JSON.stringify({ clientId: client.id, email: client.email });
     reply.setCookie('patient_session', cookiePayload, {
       path: '/',
       httpOnly: true,
-      secure: true,
+      secure: shouldUseSecureCookie(req),
       sameSite: 'lax',
       maxAge: 30 * 24 * 60 * 60,
       signed: true,
@@ -313,7 +326,7 @@ export async function patientRoutes(app: FastifyInstance) {
   });
 
   // 4. Request Password Reset Link
-  app.post('/api/patient/forgot-password', async (req, reply) => {
+  app.post('/api/patient/forgot-password', { preHandler: authRateLimit }, async (req, reply) => {
     const schema = z.object({ email: z.string().email() });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.status(400).send({ error: 'Valid email is required' });
@@ -328,7 +341,7 @@ export async function patientRoutes(app: FastifyInstance) {
 
     if (client) {
       const resetToken = generateResetToken();
-      const expiresAt = new Date(Date.now() + 30 * 60 * 1000); // 30 minutes
+      const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
 
       db.update(clientsTable).set({
         resetToken,
@@ -340,7 +353,6 @@ export async function patientRoutes(app: FastifyInstance) {
       await sendPatientPasswordResetEmail(client.email || cleanEmail, client.displayName || 'Patient', resetUrl);
     }
 
-    // Always report generic success to prevent email enumeration
     return {
       success: true,
       message: 'If an account exists with that email, a password reset link has been dispatched. The link is valid for 30 minutes.',
@@ -348,7 +360,7 @@ export async function patientRoutes(app: FastifyInstance) {
   });
 
   // 5. Confirm Password Reset
-  app.post('/api/patient/reset-password', async (req, reply) => {
+  app.post('/api/patient/reset-password', { preHandler: authRateLimit }, async (req, reply) => {
     const schema = z.object({
       token: z.string().min(10, 'Reset token is required'),
       newPassword: z.string().min(8, 'New password must be at least 8 characters'),
@@ -388,7 +400,7 @@ export async function patientRoutes(app: FastifyInstance) {
     };
   });
 
-  // 6. Current Session Check (Returns authenticated: false with 200 OK if not logged in)
+  // 6. Current Session Check
   app.get('/api/patient/me', async (req, reply) => {
     const session = getPatientFromSession(req);
     if (!session) {
@@ -442,7 +454,6 @@ export async function patientRoutes(app: FastifyInstance) {
     const settings = await getSettings();
     const now = new Date();
 
-    // Upcoming active sessions
     const upcoming = db.select().from(sessionsTable).where(
       and(
         eq(sessionsTable.clientId, client.id),
@@ -451,7 +462,6 @@ export async function patientRoutes(app: FastifyInstance) {
       )
     ).all().sort((a, b) => new Date(a.startUtc).getTime() - new Date(b.startUtc).getTime());
 
-    // Past / historical sessions
     const history = db.select().from(sessionsTable).where(
       and(
         eq(sessionsTable.clientId, client.id),
@@ -517,7 +527,7 @@ export async function patientRoutes(app: FastifyInstance) {
     };
   });
 
-  // 9. Instant 1-Click Additional Session Booking for Approved Patient
+  // 9. Instant 1-Click Additional Session Booking for Approved Patient (transactional & race-safe)
   app.post('/api/patient/sessions/book', async (req, reply) => {
     const sessionAuth = getPatientFromSession(req);
     if (!sessionAuth) {
@@ -534,47 +544,59 @@ export async function patientRoutes(app: FastifyInstance) {
 
     const schema = z.object({
       startUtc: z.string().min(1),
-      durationMin: z.number().int().default(60),
+      durationMin: z.number().int().min(30).max(180).default(60),
     });
 
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.status(400).send({ error: 'Invalid booking parameters' });
+
+    const settings = await getSettings();
+    const offeredDurations = settings.durationsOffered?.length ? settings.durationsOffered : [60];
+    if (!offeredDurations.includes(parsed.data.durationMin)) {
+      return reply.status(400).send({ error: `Unsupported session duration (${parsed.data.durationMin} min).` });
+    }
 
     const startDate = new Date(parsed.data.startUtc);
     if (isNaN(startDate.getTime()) || startDate.getTime() <= Date.now()) {
       return reply.status(400).send({ error: 'Please choose a valid future slot.' });
     }
 
-    // Verify slot is available
-    const dayStart = new Date(startDate);
-    dayStart.setUTCHours(0, 0, 0, 0);
-    const dayEnd = new Date(startDate);
-    dayEnd.setUTCHours(23, 59, 59, 999);
-    const slots = await getAvailableSlots(dayStart, dayEnd, parsed.data.durationMin);
+    const feeDue = computeSchedulingFeeCents(
+      settings.hourlyRateEtb,
+      parsed.data.durationMin,
+      settings.schedulingFeePercent
+    );
 
-    const slotMatches = slots.some(s => Math.abs(new Date(s.startUtc).getTime() - startDate.getTime()) < 60000);
-    if (!slotMatches) {
-      return reply.status(400).send({ error: 'Selected slot is no longer available. Please select another slot.' });
+    try {
+      const newSession = db.transaction((tx) => {
+        assertSlotBookable(tx, startDate, parsed.data.durationMin, { settings });
+
+        const [inserted] = tx.insert(sessionsTable).values({
+          clientId: client.id,
+          startUtc: startDate,
+          durationMin: parsed.data.durationMin,
+          status: 'confirmed',
+          source: client.isVerified ? 'manual' : 'public',
+          feeDueCents: feeDue,
+          feeWaived: client.isVerified,
+          originalStartUtc: startDate,
+        }).returning().all();
+
+        return inserted;
+      });
+
+      sendAppointmentConfirmation(newSession.id).catch(() => {});
+
+      return {
+        success: true,
+        message: 'Your appointment has been confirmed!',
+        session: newSession,
+      };
+    } catch (err: any) {
+      if (err instanceof SlotValidationError) {
+        return reply.status(400).send({ error: 'Selected slot is no longer available. Please select another slot.' });
+      }
+      return reply.status(400).send({ error: err.message || 'Unable to book session.' });
     }
-
-    const settings = await getSettings();
-    const feeDue = Math.round(settings.hourlyRateEtb * (parsed.data.durationMin / 60) * (settings.schedulingFeePercent / 100)) * 100;
-
-    const [newSession] = db.insert(sessionsTable).values({
-      clientId: client.id,
-      startUtc: startDate,
-      durationMin: parsed.data.durationMin,
-      status: 'confirmed',
-      source: client.isVerified ? 'manual' : 'public',
-      feeDueCents: feeDue,
-      feeWaived: client.isVerified,
-      originalStartUtc: startDate,
-    }).returning().all();
-
-    return {
-      success: true,
-      message: 'Your appointment has been confirmed!',
-      session: newSession,
-    };
   });
 }

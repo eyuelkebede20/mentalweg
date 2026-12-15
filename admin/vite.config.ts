@@ -22,7 +22,7 @@ export default defineConfig({
     },
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
+      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'push-sw.js'],
       manifest: {
         name: 'YerasWEg · Clinical CMS',
         short_name: 'YW Admin',
@@ -62,7 +62,26 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: '/adminme/index.html',
-        navigateFallbackDenylist: [/^\/api/, /^\/auth/, /^\/uploads/]
+        navigateFallbackDenylist: [/^\/api/, /^\/auth/, /^\/uploads/],
+        importScripts: ['/adminme/push-sw.js'],
+        // Offline read-only view: keep the last successful copy of the admin's GET data.
+        // Writes are never cached or queued. Receipts (images) are excluded.
+        runtimeCaching: [
+          {
+            urlPattern: ({ url, request }) =>
+              request.method === 'GET' &&
+              url.origin === self.location.origin &&
+              (url.pathname === '/auth/me' ||
+                (url.pathname.startsWith('/api/admin/') && !url.pathname.startsWith('/api/admin/receipts/'))),
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'admin-api-snapshot',
+              networkTimeoutSeconds: 6,
+              expiration: { maxEntries: 200, maxAgeSeconds: 14 * 24 * 60 * 60 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+        ],
       },
       devOptions: {
         enabled: true

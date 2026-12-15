@@ -2,7 +2,7 @@ import { sqliteTable, integer, text, unique } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
 
 const timestamps = {
-  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(strftime('%s', 'now'))`),
 };
 
 export const adminTable = sqliteTable('admin', {
@@ -11,6 +11,15 @@ export const adminTable = sqliteTable('admin', {
   passwordHash: text('password_hash').notNull(),
   notesKeySalt: text('notes_key_salt'),
   notesKeyCheck: text('notes_key_check'),
+  resetToken: text('reset_token'),
+  resetTokenExpiresAt: integer('reset_token_expires_at', { mode: 'timestamp' }),
+  ...timestamps,
+});
+
+export const adminSessionsTable = sqliteTable('admin_sessions', {
+  id: text('id').primaryKey(),
+  adminId: integer('admin_id').notNull().references(() => adminTable.id, { onDelete: 'cascade' }),
+  expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull(),
   ...timestamps,
 });
 
@@ -87,6 +96,7 @@ export const sessionsTable = sqliteTable('sessions', {
   feeDueCents: integer('fee_due_cents').notNull(),
   feeWaived: integer('fee_waived', { mode: 'boolean' }).notNull().default(false),
   holdExpiresAt: integer('hold_expires_at', { mode: 'timestamp' }),
+  holdSecret: text('hold_secret'),
   originalStartUtc: integer('original_start_utc', { mode: 'timestamp' }),
   consentAcceptedAt: integer('consent_accepted_at', { mode: 'timestamp' }),
   consentVersion: text('consent_version'),
@@ -112,7 +122,9 @@ export const paymentsTable = sqliteTable('payments', {
   receiverAccount: text('receiver_account'),
   paidAt: integer('paid_at', { mode: 'timestamp' }),
   verified: integer('verified', { mode: 'boolean' }).notNull().default(false),
-  method: text('method').notNull(), // 'auto', 'manual'
+  status: text('status').notNull().default('pending'), // 'pending', 'verified', 'rejected'
+  overpaid: integer('overpaid', { mode: 'boolean' }).notNull().default(false),
+  method: text('method').notNull(), // 'auto', 'manual', 'rejected'
   rawResponseJson: text('raw_response_json'),
   screenshotPath: text('screenshot_path'),
   ...timestamps,

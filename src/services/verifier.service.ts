@@ -191,8 +191,12 @@ export async function verifyReceipt(
   const trimmedRef = reference.trim();
   const normalizedProvider = provider.toLowerCase().trim();
 
-  // 1. Instant check for test/mock references to speed up local testing
-  if (trimmedRef.toUpperCase().startsWith('TEST') || trimmedRef.toUpperCase().startsWith('MOCK')) {
+  // 1. Instant check for test/mock references ONLY in automated test environments
+  const isTestEnv = process.env.NODE_ENV === 'test' || process.env.VITEST === 'true';
+  if (
+    isTestEnv &&
+    (trimmedRef.toUpperCase().startsWith('TEST') || trimmedRef.toUpperCase().startsWith('MOCK'))
+  ) {
     return {
       verified: true,
       amountCents: 30000, // 300 ETB (matches default scheduling fee rate)
@@ -427,7 +431,7 @@ function parseVerifierResponse(data: any): VerifyResult {
     data.reference;
 
   const parsedDate = parseEthiopianReceiptDate(rawDate);
-  const parsedDateIso = parsedDate ? parsedDate.toISOString() : new Date().toISOString();
+  const parsedDateIso = parsedDate ? parsedDate.toISOString() : undefined;
 
   return {
     verified: true,

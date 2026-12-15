@@ -1,10 +1,15 @@
 import { buildApp } from './app';
-import { env } from './env';
+import { env, DEFAULT_SESSION_SECRET } from './env';
 import { startCronJobs } from './cron';
 import { seedContent } from './db/seedContent';
 import { seedInitialAdmin } from './seed';
 
 async function start() {
+  if (env.NODE_ENV === 'production' && env.SESSION_SECRET === DEFAULT_SESSION_SECRET) {
+    console.error('[Security] Refusing to boot in production with the default SESSION_SECRET.');
+    process.exit(1);
+  }
+
   const app = await buildApp();
 
   try {
