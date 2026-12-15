@@ -5,15 +5,14 @@
     "start": "tsx src/server.ts",
     "dev": "concurrently \"tsx watch src/server.ts\" \"npm run dev --prefix admin\" \"npm run dev --prefix public-app\" \"tsx verifier-api/src/standalone.ts\"",
     "verifier": "tsx verifier-api/src/standalone.ts",
-    "db:push": "drizzle-kit push",
-    "db:generate": "drizzle-kit generate",
     "build": "npm run build --prefix public-app && npm run build --prefix admin && node scripts/build-vercel.mjs",
     "build:server": "tsc",
     "build:vercel": "npm run build",
     "pack:cpanel": "node scripts/pack-cpanel.mjs",
     "test": "vitest run",
     "backup:now": "tsx scripts/backup.ts now",
-    "backup:restore": "tsx scripts/backup.ts restore"
+    "backup:restore": "tsx scripts/backup.ts restore",
+    "db:schema": "tsx scripts/dump-schema.ts"
   },
   "workspaces": [
     "public-app",

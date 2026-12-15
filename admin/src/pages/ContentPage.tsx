@@ -541,7 +541,7 @@ export default function ContentPage() {
               }}
               style={{
                 background: 'var(--acc)',
-                color: '#fff',
+                color: 'var(--on-acc)',
                 border: 'none',
                 padding: '9px 16px',
                 borderRadius: '8px',
@@ -564,7 +564,7 @@ export default function ContentPage() {
               }}
               style={{
                 background: 'var(--acc)',
-                color: '#fff',
+                color: 'var(--on-acc)',
                 border: 'none',
                 padding: '9px 16px',
                 borderRadius: '8px',
@@ -587,7 +587,7 @@ export default function ContentPage() {
               }}
               style={{
                 background: 'var(--acc)',
-                color: '#fff',
+                color: 'var(--on-acc)',
                 border: 'none',
                 padding: '9px 16px',
                 borderRadius: '8px',
@@ -614,7 +614,7 @@ export default function ContentPage() {
           }}
           style={{
             background: activeTab === 'posts' ? 'var(--acc)' : 'var(--card)',
-            color: activeTab === 'posts' ? '#fff' : 'var(--ink)',
+            color: activeTab === 'posts' ? 'var(--on-acc)' : 'var(--ink)',
             border: '1px solid var(--line)',
             padding: '8px 18px',
             borderRadius: '20px',
@@ -637,7 +637,7 @@ export default function ContentPage() {
           }}
           style={{
             background: activeTab === 'materials' ? 'var(--acc)' : 'var(--card)',
-            color: activeTab === 'materials' ? '#fff' : 'var(--ink)',
+            color: activeTab === 'materials' ? 'var(--on-acc)' : 'var(--ink)',
             border: '1px solid var(--line)',
             padding: '8px 18px',
             borderRadius: '20px',
@@ -660,7 +660,7 @@ export default function ContentPage() {
           }}
           style={{
             background: activeTab === 'workshops' ? 'var(--acc)' : 'var(--card)',
-            color: activeTab === 'workshops' ? '#fff' : 'var(--ink)',
+            color: activeTab === 'workshops' ? 'var(--on-acc)' : 'var(--ink)',
             border: '1px solid var(--line)',
             padding: '8px 18px',
             borderRadius: '20px',
@@ -737,7 +737,7 @@ export default function ContentPage() {
                   resetPostForm();
                   setPostModalOpen(true);
                 }}
-                style={{ background: 'var(--acc)', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '13px' }}
+                style={{ background: 'var(--acc)', color: 'var(--on-acc)', border: 'none', padding: '8px 16px', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '13px' }}
               >
                 Write First Article
               </button>
@@ -772,7 +772,7 @@ export default function ContentPage() {
                           cursor: 'pointer',
                           fontSize: '11px',
                           fontWeight: 600,
-                          color: p.published ? '#166534' : '#92400e',
+                          color: p.published ? 'var(--success)' : 'var(--warning)',
                           display: 'flex',
                           alignItems: 'center',
                           gap: '4px'
@@ -819,7 +819,7 @@ export default function ContentPage() {
                       </button>
                       <button
                         onClick={() => handleDeletePost(p.id, p.title)}
-                        style={{ background: 'var(--off)', border: '1px solid #fecaca', padding: '5px 8px', borderRadius: '6px', cursor: 'pointer', color: '#dc2626' }}
+                        style={{ background: 'var(--off)', border: '1px solid color-mix(in srgb, var(--danger) 40%, transparent)', padding: '5px 8px', borderRadius: '6px', cursor: 'pointer', color: 'var(--danger)' }}
                         title="Delete Article"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -849,7 +849,7 @@ export default function ContentPage() {
                   resetMaterialForm();
                   setMaterialModalOpen(true);
                 }}
-                style={{ background: 'var(--acc)', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '13px' }}
+                style={{ background: 'var(--acc)', color: 'var(--on-acc)', border: 'none', padding: '8px 16px', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '13px' }}
               >
                 Upload First Material
               </button>
@@ -920,7 +920,7 @@ export default function ContentPage() {
                         cursor: 'pointer',
                         fontSize: '11px',
                         fontWeight: 600,
-                        color: m.published ? '#166534' : '#92400e',
+                        color: m.published ? 'var(--success)' : 'var(--warning)',
                         padding: '4px 8px'
                       }}
                     >
@@ -959,7 +959,7 @@ export default function ContentPage() {
 
                     <button
                       onClick={() => handleDeleteMaterial(m.id, m.title)}
-                      style={{ background: 'var(--off)', border: '1px solid #fecaca', padding: '6px 8px', borderRadius: '6px', cursor: 'pointer', color: '#dc2626' }}
+                      style={{ background: 'var(--off)', border: '1px solid color-mix(in srgb, var(--danger) 40%, transparent)', padding: '6px 8px', borderRadius: '6px', cursor: 'pointer', color: 'var(--danger)' }}
                       title="Delete Material"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -988,7 +988,7 @@ export default function ContentPage() {
                   resetWorkshopForm();
                   setWorkshopModalOpen(true);
                 }}
-                style={{ background: 'var(--acc)', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '13px' }}
+                style={{ background: 'var(--acc)', color: 'var(--on-acc)', border: 'none', padding: '8px 16px', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '13px' }}
               >
                 Add First Workshop
               </button>
@@ -1029,7 +1029,7 @@ export default function ContentPage() {
                       </button>
                       <button
                         onClick={() => handleDeleteWorkshop(w.id, w.title)}
-                        style={{ background: 'var(--off)', border: '1px solid #fecaca', padding: '5px 8px', borderRadius: '6px', cursor: 'pointer', color: '#dc2626' }}
+                        style={{ background: 'var(--off)', border: '1px solid color-mix(in srgb, var(--danger) 40%, transparent)', padding: '5px 8px', borderRadius: '6px', cursor: 'pointer', color: 'var(--danger)' }}
                         title="Delete Workshop"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1047,7 +1047,7 @@ export default function ContentPage() {
       {postModalOpen && (
         <div className="admin-modal-backdrop" onClick={() => setPostModalOpen(false)}>
           <div
-            className="admin-modal-card"
+            className="admin-modal-card" role="dialog" aria-modal="true"
             onClick={e => e.stopPropagation()}
             style={{ padding: '1.75rem', maxWidth: '640px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }}
           >
@@ -1062,8 +1062,8 @@ export default function ContentPage() {
 
             <form onSubmit={handleSavePost}>
               <div className="admin-form-group">
-                <label className="admin-label">Article Title *</label>
-                <input
+                <label className="admin-label" htmlFor="f-content-article-title">Article Title *</label>
+                <input id="f-content-article-title"
                   type="text"
                   required
                   placeholder="e.g. Navigating Chronic Worry with Somatic Grounding"
@@ -1075,8 +1075,8 @@ export default function ContentPage() {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div className="admin-form-group">
-                  <label className="admin-label">Category</label>
-                  <input
+                  <label className="admin-label" htmlFor="f-content-category">Category</label>
+                  <input id="f-content-category"
                     type="text"
                     required
                     placeholder="e.g. Therapy & Insights"
@@ -1086,8 +1086,8 @@ export default function ContentPage() {
                   />
                 </div>
                 <div className="admin-form-group">
-                  <label className="admin-label">Estimated Read Time (minutes)</label>
-                  <input
+                  <label className="admin-label" htmlFor="f-content-estimated-read-time-minutes">Estimated Read Time (minutes)</label>
+                  <input id="f-content-estimated-read-time-minutes"
                     type="number"
                     min="1"
                     max="60"
@@ -1099,8 +1099,8 @@ export default function ContentPage() {
               </div>
 
               <div className="admin-form-group">
-                <label className="admin-label">Short Summary / Excerpt</label>
-                <textarea
+                <label className="admin-label" htmlFor="f-content-short-summary-excerpt">Short Summary / Excerpt</label>
+                <textarea id="f-content-short-summary-excerpt"
                   rows={2}
                   placeholder="A 1-2 sentence teaser shown on the public landing page card..."
                   value={postExcerpt}
@@ -1111,8 +1111,8 @@ export default function ContentPage() {
               </div>
 
               <div className="admin-form-group">
-                <label className="admin-label">Full Article Content (Markdown / Text) *</label>
-                <textarea
+                <label className="admin-label" htmlFor="f-content-full-article-content-markdown-text">Full Article Content (Markdown / Text) *</label>
+                <textarea id="f-content-full-article-content-markdown-text"
                   rows={8}
                   required
                   placeholder="Write clinical reflections, paragraphs, and guidance here..."
@@ -1125,8 +1125,8 @@ export default function ContentPage() {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div className="admin-form-group">
-                  <label className="admin-label">Author Name</label>
-                  <input
+                  <label className="admin-label" htmlFor="f-content-author-name">Author Name</label>
+                  <input id="f-content-author-name"
                     type="text"
                     value={postAuthor}
                     onChange={e => setPostAuthor(e.target.value)}
@@ -1134,8 +1134,8 @@ export default function ContentPage() {
                   />
                 </div>
                 <div className="admin-form-group">
-                  <label className="admin-label">Tags (comma-separated)</label>
-                  <input
+                  <label className="admin-label" htmlFor="f-content-tags-comma-separated">Tags (comma-separated)</label>
+                  <input id="f-content-tags-comma-separated"
                     type="text"
                     placeholder="anxiety, somatic, resilience"
                     value={postTags}
@@ -1190,7 +1190,7 @@ export default function ContentPage() {
                   disabled={postSaving}
                   style={{
                     background: 'var(--acc)',
-                    color: '#fff',
+                    color: 'var(--on-acc)',
                     border: 'none',
                     padding: '8px 20px',
                     borderRadius: '8px',
@@ -1210,7 +1210,7 @@ export default function ContentPage() {
       {materialModalOpen && (
         <div className="admin-modal-backdrop" onClick={() => setMaterialModalOpen(false)}>
           <div
-            className="admin-modal-card"
+            className="admin-modal-card" role="dialog" aria-modal="true"
             onClick={e => e.stopPropagation()}
             style={{ padding: '1.75rem', maxWidth: '520px', width: '100%' }}
           >
@@ -1265,8 +1265,8 @@ export default function ContentPage() {
               </div>
 
               <div className="admin-form-group">
-                <label className="admin-label">Material Title *</label>
-                <input
+                <label className="admin-label" htmlFor="f-content-material-title">Material Title *</label>
+                <input id="f-content-material-title"
                   type="text"
                   required
                   placeholder="e.g. Daily Compassionate Thought-Record Worksheet"
@@ -1277,8 +1277,8 @@ export default function ContentPage() {
               </div>
 
               <div className="admin-form-group">
-                <label className="admin-label">Category</label>
-                <select
+                <label className="admin-label" htmlFor="f-content-category-2">Category</label>
+                <select id="f-content-category-2"
                   value={materialCategory}
                   onChange={e => setMaterialCategory(e.target.value)}
                   className="admin-select"
@@ -1292,8 +1292,8 @@ export default function ContentPage() {
               </div>
 
               <div className="admin-form-group">
-                <label className="admin-label">Clinical Description / Instructions</label>
-                <textarea
+                <label className="admin-label" htmlFor="f-content-clinical-description-instructions">Clinical Description / Instructions</label>
+                <textarea id="f-content-clinical-description-instructions"
                   rows={3}
                   placeholder="Explain how the patient or visitor should utilize this material..."
                   value={materialDescription}
@@ -1329,7 +1329,7 @@ export default function ContentPage() {
                   disabled={materialSaving || !materialFileUrl}
                   style={{
                     background: 'var(--acc)',
-                    color: '#fff',
+                    color: 'var(--on-acc)',
                     border: 'none',
                     padding: '8px 20px',
                     borderRadius: '8px',
@@ -1349,7 +1349,7 @@ export default function ContentPage() {
       {workshopModalOpen && (
         <div className="admin-modal-backdrop" onClick={() => setWorkshopModalOpen(false)}>
           <div
-            className="admin-modal-card"
+            className="admin-modal-card" role="dialog" aria-modal="true"
             onClick={e => e.stopPropagation()}
             style={{ padding: '1.75rem', maxWidth: '540px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }}
           >
@@ -1364,8 +1364,8 @@ export default function ContentPage() {
 
             <form onSubmit={handleSaveWorkshop}>
               <div className="admin-form-group">
-                <label className="admin-label">Workshop Title *</label>
-                <input
+                <label className="admin-label" htmlFor="f-content-workshop-title">Workshop Title *</label>
+                <input id="f-content-workshop-title"
                   type="text"
                   required
                   placeholder="e.g. Mindfulness & Stress Resilience in the Workplace"
@@ -1377,8 +1377,8 @@ export default function ContentPage() {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div className="admin-form-group">
-                  <label className="admin-label">Date / Cohort *</label>
-                  <input
+                  <label className="admin-label" htmlFor="f-content-date-cohort">Date / Cohort *</label>
+                  <input id="f-content-date-cohort"
                     type="text"
                     required
                     placeholder="e.g. Next Cohort: Jan 2027"
@@ -1388,8 +1388,8 @@ export default function ContentPage() {
                   />
                 </div>
                 <div className="admin-form-group">
-                  <label className="admin-label">Status Category</label>
-                  <select
+                  <label className="admin-label" htmlFor="f-content-status-category">Status Category</label>
+                  <select id="f-content-status-category"
                     value={workshopCategory}
                     onChange={e => setWorkshopCategory(e.target.value as 'latest' | 'previous')}
                     className="admin-select"
@@ -1430,8 +1430,8 @@ export default function ContentPage() {
               </div>
 
               <div className="admin-form-group">
-                <label className="admin-label">Description</label>
-                <textarea
+                <label className="admin-label" htmlFor="f-content-description">Description</label>
+                <textarea id="f-content-description"
                   rows={3}
                   placeholder="Describe what participants will learn and who the workshop serves..."
                   value={workshopDescription}
@@ -1454,7 +1454,7 @@ export default function ContentPage() {
                   disabled={workshopSaving}
                   style={{
                     background: 'var(--acc)',
-                    color: '#fff',
+                    color: 'var(--on-acc)',
                     border: 'none',
                     padding: '8px 20px',
                     borderRadius: '8px',
@@ -1474,7 +1474,7 @@ export default function ContentPage() {
       {previewPost && (
         <div className="admin-modal-backdrop" onClick={() => setPreviewPost(null)}>
           <div
-            className="admin-modal-card"
+            className="admin-modal-card" role="dialog" aria-modal="true"
             onClick={e => e.stopPropagation()}
             style={{ padding: '2rem', maxWidth: '680px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }}
           >
@@ -1511,7 +1511,7 @@ export default function ContentPage() {
               <button
                 type="button"
                 onClick={() => setPreviewPost(null)}
-                style={{ padding: '8px 20px', borderRadius: '8px', background: 'var(--acc)', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}
+                style={{ padding: '8px 20px', borderRadius: '8px', background: 'var(--acc)', color: 'var(--on-acc)', border: 'none', fontWeight: 600, cursor: 'pointer' }}
               >
                 Close Preview
               </button>

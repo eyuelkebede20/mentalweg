@@ -37,7 +37,9 @@ export default function ThemeToggle({ compact = false }: { compact?: boolean }) 
               alignItems: 'center',
               justifyContent: 'center',
               gap: '5px',
-              padding: compact ? '4px 6px' : '5px 8px',
+              padding: compact ? '6px 8px' : '5px 8px',
+              minWidth: compact ? '32px' : undefined,
+              minHeight: compact ? '32px' : undefined,
               borderRadius: '6px',
               border: 'none',
               background: isActive ? 'var(--card)' : 'transparent',
@@ -49,9 +51,11 @@ export default function ThemeToggle({ compact = false }: { compact?: boolean }) 
               boxShadow: isActive ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
             }}
             aria-checked={isActive}
+            aria-label={label}
+            title={label}
             role="radio"
           >
-            <Icon className="w-3.5 h-3.5" />
+            <Icon className="w-3.5 h-3.5" aria-hidden="true" />
             {!compact && <span>{label}</span>}
           </button>
         );

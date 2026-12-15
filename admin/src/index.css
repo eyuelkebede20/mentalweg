@@ -19,6 +19,7 @@ html[data-theme="light"] {
   --accbg: #e2f0eb;
   --acct: #13382f;
   --acc-glow: rgba(36, 87, 74, 0.2);
+  --on-acc: #ffffff;
   
   --off: #eff2f1;
   --bf: #cbd7d3;
@@ -28,7 +29,7 @@ html[data-theme="light"] {
   --input-border: #d4ded9;
   --input-border-hover: #a6b8b0;
   --input-focus-border: var(--acc);
-  --input-placeholder: #82928d;
+  --input-placeholder: #687773;
   --input-disabled-bg: #eff2f1;
   --modal-backdrop: rgba(15, 23, 20, 0.45);
 
@@ -54,7 +55,7 @@ html[data-theme="light"] {
   --fc-button-hover-border-color: var(--line);
   --fc-button-active-bg-color: var(--acc);
   --fc-button-active-border-color: var(--acc);
-  --fc-button-active-text-color: #ffffff;
+  --fc-button-active-text-color: var(--on-acc);
   --fc-event-bg-color: var(--accbg);
   --fc-event-border-color: var(--acc);
   --fc-event-text-color: var(--acct);
@@ -76,6 +77,7 @@ html[data-theme="dark"] {
   --accbg: rgba(36, 87, 74, 0.28);
   --acct: #d6f2e9;
   --acc-glow: rgba(111, 194, 171, 0.3);
+  --on-acc: #0f1714;
   
   --off: #1b2420;
   --bf: #3a4b44;
@@ -85,7 +87,7 @@ html[data-theme="dark"] {
   --input-border: #2a3a34;
   --input-border-hover: #40554d;
   --input-focus-border: var(--acc);
-  --input-placeholder: #6b7d76;
+  --input-placeholder: #849690;
   --input-disabled-bg: #18201d;
   --modal-backdrop: rgba(0, 0, 0, 0.72);
 
@@ -109,7 +111,7 @@ html[data-theme="dark"] {
   --fc-button-hover-border-color: var(--line);
   --fc-button-active-bg-color: var(--acc);
   --fc-button-active-border-color: var(--acc);
-  --fc-button-active-text-color: #101513;
+  --fc-button-active-text-color: var(--on-acc);
   --fc-event-bg-color: var(--accbg);
   --fc-event-border-color: var(--acc);
   --fc-event-text-color: var(--acct);
@@ -132,6 +134,7 @@ html[data-theme="dark"] {
     --accbg: rgba(36, 87, 74, 0.28);
     --acct: #d6f2e9;
     --acc-glow: rgba(111, 194, 171, 0.3);
+  --on-acc: #0f1714;
     
     --off: #1b2420;
     --bf: #3a4b44;
@@ -141,7 +144,7 @@ html[data-theme="dark"] {
     --input-border: #2a3a34;
     --input-border-hover: #40554d;
     --input-focus-border: var(--acc);
-    --input-placeholder: #6b7d76;
+    --input-placeholder: #849690;
     --input-disabled-bg: #18201d;
     --modal-backdrop: rgba(0, 0, 0, 0.72);
 
@@ -165,7 +168,7 @@ html[data-theme="dark"] {
     --fc-button-hover-border-color: var(--line);
     --fc-button-active-bg-color: var(--acc);
     --fc-button-active-border-color: var(--acc);
-    --fc-button-active-text-color: #101513;
+    --fc-button-active-text-color: var(--on-acc);
     --fc-event-bg-color: var(--accbg);
     --fc-event-border-color: var(--acc);
     --fc-event-text-color: var(--acct);
@@ -209,7 +212,7 @@ body {
   justify-content: center;
   gap: 6px;
   background: linear-gradient(180deg, var(--acc) 0%, var(--acc-hover) 100%);
-  color: #ffffff !important;
+  color: var(--on-acc) !important;
   border: 1px solid rgba(255, 255, 255, 0.15);
   padding: 8px 16px;
   border-radius: 9px;
@@ -638,7 +641,7 @@ html[data-theme="dark"] .slot-choice-card:hover {
   height: 36px;
   border-radius: 8px;
   background: var(--acc);
-  color: #fff;
+  color: var(--on-acc);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -681,7 +684,6 @@ html[data-theme="dark"] .slot-choice-card:hover {
   color: var(--mut);
   padding: 0 12px 5px;
   display: block;
-  opacity: 0.85;
 }
 
 .mobile-quick-intake-btn {
@@ -690,7 +692,7 @@ html[data-theme="dark"] .slot-choice-card:hover {
   padding: 5px 9px;
   border-radius: 6px;
   background: var(--acc, #2b5c4b);
-  color: #fff;
+  color: var(--on-acc);
   font-size: 11.5px;
   font-weight: 600;
   text-decoration: none;
@@ -720,7 +722,7 @@ html[data-theme="dark"] .slot-choice-card:hover {
 
 .nav-item-link.active {
   background: var(--acc);
-  color: #ffffff;
+  color: var(--on-acc);
   font-weight: 600;
 }
 
@@ -751,7 +753,7 @@ html[data-theme="dark"] .slot-choice-card:hover {
 
 .pwa-install-btn:hover {
   background: var(--acc);
-  color: #101513;
+  color: var(--on-acc);
 }
 
 .mobile-top-header {
@@ -800,7 +802,7 @@ html[data-theme="dark"] .slot-choice-card:hover {
     width: 28px;
     height: 28px;
     border-radius: 6px;
-    color: #fff;
+    color: var(--on-acc);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -833,7 +835,7 @@ html[data-theme="dark"] .slot-choice-card:hover {
     padding: 5px 11px;
     border-radius: 9999px;
     background: var(--acc);
-    color: #fff;
+    color: var(--on-acc);
     font-size: 11.5px;
     font-weight: 600;
     border: none;
@@ -868,7 +870,7 @@ html[data-theme="dark"] .slot-choice-card:hover {
     justify-content: center;
     text-decoration: none;
     color: var(--mut);
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 500;
     padding: 6px 2px;
     transition: color 0.12s ease;
@@ -879,7 +881,7 @@ html[data-theme="dark"] .slot-choice-card:hover {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 50px;
+    max-width: 64px;
     display: block;
   }
   .mobile-nav-tab.active {
@@ -929,7 +931,7 @@ html[data-theme="dark"] .slot-choice-card:hover {
 }
 .calendar-header button.on {
   background: var(--acc);
-  color: #fff;
+  color: var(--on-acc);
   border-color: var(--acc);
 }
 .calendar-header .sp {
@@ -971,3 +973,123 @@ html[data-theme="dark"] .slot-choice-card:hover {
 .calendar-wrap .fc {
   width: 100%;
 }
+
+/* ==========================================================================
+   Touch, iOS input zoom, and reduced motion
+   ========================================================================== */
+
+/* iOS Safari zooms the page when a focused field's text is under 16px. */
+@media (max-width: 768px), (pointer: coarse) {
+  .admin-input,
+  .admin-select,
+  .admin-textarea,
+  .main-content input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  .main-content select,
+  .main-content textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Finger-sized targets on touch screens (WCAG 2.5.5 / Apple HIG 44pt). */
+@media (pointer: coarse) {
+  .btn-admin-primary,
+  .btn-admin-secondary,
+  .btn-admin-danger,
+  .admin-input,
+  .admin-select,
+  .calendar-header button,
+  .pwa-install-btn,
+  .mobile-quick-intake-btn,
+  .mobile-install-btn,
+  .mobile-icon-link,
+  .main-content button {
+    min-height: 44px;
+  }
+  .preset-chip {
+    min-height: 40px;
+    padding: 8px 12px;
+  }
+}
+
+.mobile-icon-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 8px;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.mobile-icon-link:hover,
+.mobile-icon-link.active {
+  background: var(--line-subtle);
+  color: var(--acc);
+}
+
+/* Filter tabs and toggles rendered as real buttons keep the look of the old divs. */
+.reset-button {
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.status-banner-warning {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
+  font-size: 14px;
+}
+
+/* Keep state changes (colour, opacity) but drop lifts, presses and slides. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+  }
+  .btn-admin-primary,
+  .btn-admin-secondary,
+  .btn-admin-danger,
+  .slot-choice-card,
+  .blocked-time-event,
+  .fc-event {
+    transition-property: background-color, border-color, color, box-shadow, opacity !important;
+  }
+  .btn-admin-primary:hover:not(:disabled),
+  .btn-admin-primary:active:not(:disabled),
+  .btn-admin-secondary:hover:not(:disabled),
+  .btn-admin-secondary:active:not(:disabled),
+  .btn-admin-danger:hover:not(:disabled),
+  .btn-admin-danger:active:not(:disabled),
+  .slot-choice-card:hover,
+  .slot-choice-card:active,
+  .blocked-time-event:hover {
+    transform: none !important;
+  }
+}
+
+/* The admin app does not ship Tailwind; these are the few utility classes its markup uses. */
+.w-3 { width: 0.75rem; } .h-3 { height: 0.75rem; }
+.w-3\.5 { width: 0.875rem; } .h-3\.5 { height: 0.875rem; }
+.w-4 { width: 1rem; } .h-4 { height: 1rem; }
+.w-5 { width: 1.25rem; } .h-5 { height: 1.25rem; }
+.w-8 { width: 2rem; } .h-8 { height: 2rem; }
+.w-10 { width: 2.5rem; } .h-10 { height: 2.5rem; }
+.mr-1 { margin-right: 0.25rem; } .mr-1\.5 { margin-right: 0.375rem; } .mr-2\.5 { margin-right: 0.625rem; }
+.mb-1 { margin-bottom: 0.25rem; }
+.inline { display: inline; }
+.text-acc { color: var(--acc); }
+.text-mut { color: var(--mut); }
+svg.lucide { flex-shrink: 0; }

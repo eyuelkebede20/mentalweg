@@ -70,7 +70,8 @@ export default defineConfig({
           {
             urlPattern: ({ url, request }) =>
               request.method === 'GET' &&
-              url.origin === self.location.origin &&
+              // Runs inside the service worker, where globalThis is `self`.
+              url.origin === (globalThis as unknown as { location: { origin: string } }).location.origin &&
               (url.pathname === '/auth/me' ||
                 (url.pathname.startsWith('/api/admin/') && !url.pathname.startsWith('/api/admin/receipts/'))),
             handler: 'NetworkFirst',

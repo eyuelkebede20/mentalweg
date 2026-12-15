@@ -117,7 +117,7 @@ export default function AdminLogin({ onSuccess }: AdminLoginProps) {
             height: '42px',
             borderRadius: '12px',
             background: 'var(--acc)',
-            color: '#fff',
+            color: 'var(--on-acc)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -173,12 +173,13 @@ export default function AdminLogin({ onSuccess }: AdminLoginProps) {
         {mode === 'login' && (
           <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }} htmlFor="login-email">
                 Email
               </label>
               <div style={{ position: 'relative' }}>
                 <Mail className="w-4 h-4" style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--mut)' }} />
                 <input
+                  id="login-email"
                   type="email"
                   required
                   autoComplete="email"
@@ -192,12 +193,13 @@ export default function AdminLogin({ onSuccess }: AdminLoginProps) {
             </div>
 
             <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }} htmlFor="login-password">
                 Password
               </label>
               <div style={{ position: 'relative' }}>
                 <Lock className="w-4 h-4" style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--mut)' }} />
                 <input
+                  id="login-password"
                   type="password"
                   required
                   autoComplete="current-password"
@@ -219,7 +221,7 @@ export default function AdminLogin({ onSuccess }: AdminLoginProps) {
                 borderRadius: '10px',
                 border: 'none',
                 background: 'var(--acc)',
-                color: '#fff',
+                color: 'var(--on-acc)',
                 fontWeight: 600,
                 fontSize: '14px',
                 cursor: loading ? 'wait' : 'pointer',
@@ -250,10 +252,10 @@ export default function AdminLogin({ onSuccess }: AdminLoginProps) {
         {mode === 'forgot' && (
           <form onSubmit={handleForgot} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }} htmlFor="f-adminlogin-admin-email">
                 Admin Email
               </label>
-              <input
+              <input id="f-adminlogin-admin-email"
                 type="email"
                 required
                 value={email}
@@ -272,7 +274,7 @@ export default function AdminLogin({ onSuccess }: AdminLoginProps) {
                 borderRadius: '10px',
                 border: 'none',
                 background: 'var(--acc)',
-                color: '#fff',
+                color: 'var(--on-acc)',
                 fontWeight: 600,
                 fontSize: '14px',
                 cursor: loading ? 'wait' : 'pointer',
@@ -304,10 +306,10 @@ export default function AdminLogin({ onSuccess }: AdminLoginProps) {
         {mode === 'reset' && (
           <form onSubmit={handleReset} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }} htmlFor="f-adminlogin-reset-token">
                 Reset Token
               </label>
-              <input
+              <input id="f-adminlogin-reset-token"
                 type="text"
                 required
                 value={resetToken}
@@ -319,12 +321,13 @@ export default function AdminLogin({ onSuccess }: AdminLoginProps) {
             </div>
 
             <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }} htmlFor="new-password">
                 New Password (min 8 chars)
               </label>
               <div style={{ position: 'relative' }}>
                 <KeyRound className="w-4 h-4" style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--mut)' }} />
                 <input
+                  id="new-password"
                   type="password"
                   required
                   minLength={8}
@@ -345,7 +348,7 @@ export default function AdminLogin({ onSuccess }: AdminLoginProps) {
                 borderRadius: '10px',
                 border: 'none',
                 background: 'var(--acc)',
-                color: '#fff',
+                color: 'var(--on-acc)',
                 fontWeight: 600,
                 fontSize: '14px',
                 cursor: loading ? 'wait' : 'pointer',

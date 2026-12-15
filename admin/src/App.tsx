@@ -11,13 +11,27 @@ import ProfileSwitcher from './components/ProfileSwitcher';
 import ThemeToggle from './components/ThemeToggle';
 import VersionBadge from './components/VersionBadge';
 import AdminLogin from './components/AdminLogin';
-import { ThemeProvider, useTheme } from './context/ThemeContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { usePwaInstall } from './utils/usePwaInstall';
 import { Calendar, Clock, Users, UserPlus, DollarSign, Settings as SettingsIcon, BookOpen, Download, X, LogOut } from 'lucide-react';
 
+// Escape closes the topmost open modal. Every modal backdrop already closes on click,
+// so a synthetic click on the last one keeps each modal's own close logic in charge.
+function useEscapeClosesModals() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const backdrops = document.querySelectorAll<HTMLElement>('.admin-modal-backdrop');
+      const top = backdrops[backdrops.length - 1];
+      if (top) top.click();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+}
+
 function Navigation({ onLogout }: { onLogout: () => void }) {
   const location = useLocation();
-  const { accentColor } = useTheme();
   const { canInstall, promptInstall } = usePwaInstall();
   const [showIosTip, setShowIosTip] = useState(false);
   const [pendingPatientsCount, setPendingPatientsCount] = useState(0);
@@ -61,41 +75,22 @@ function Navigation({ onLogout }: { onLogout: () => void }) {
     },
   ];
 
+  // Phone tabs follow the spec's order: Today, Calendar, Clients, Money, Settings.
   const mobileNavTabs = [
-    {
-      path: '/',
-      label: 'Schedule',
-      icon: Calendar,
-      isActive: location.pathname === '/' || location.pathname === '/calendar' || location.pathname === '/intake',
-    },
-    {
-      path: '/clients',
-      label: 'Patients',
-      icon: Users,
-      badge: pendingPatientsCount,
-      isActive: location.pathname === '/clients',
-    },
-    {
-      path: '/content',
-      label: 'Resources',
-      icon: BookOpen,
-      isActive: location.pathname === '/content',
-    },
-    {
-      path: '/settings',
-      label: 'Practice',
-      icon: SettingsIcon,
-      isActive: location.pathname === '/settings' || location.pathname === '/money',
-    },
+    { path: '/', label: 'Today', icon: Clock, isActive: location.pathname === '/' || location.pathname === '/intake' },
+    { path: '/calendar', label: 'Calendar', icon: Calendar, isActive: location.pathname === '/calendar' },
+    { path: '/clients', label: 'Clients', icon: Users, badge: pendingPatientsCount, isActive: location.pathname === '/clients' },
+    { path: '/money', label: 'Money', icon: DollarSign, isActive: location.pathname === '/money' },
+    { path: '/settings', label: 'Settings', icon: SettingsIcon, isActive: location.pathname === '/settings' },
   ];
 
   return (
     <>
       {/* Desktop Sidebar */}
-      <nav className="nav-sidebar">
+      <nav className="nav-sidebar" aria-label="Main">
         <div>
           <div className="sidebar-brand">
-            <div className="brand-logo" style={{ background: accentColor }}>
+            <div className="brand-logo" aria-hidden="true">
               YW
             </div>
             <div>
@@ -116,13 +111,14 @@ function Navigation({ onLogout }: { onLogout: () => void }) {
                       key={item.path}
                       to={item.path}
                       className={`nav-item-link ${active ? 'active' : ''}`}
+                      aria-current={active ? 'page' : undefined}
                       style={{ display: 'flex', alignItems: 'center' }}
                     >
                       <Icon className="w-4 h-4 mr-2.5" />
                       <span style={{ flex: 1 }}>{item.label}</span>
                       {Boolean(item.badge && item.badge > 0) && (
-                        <span style={{
-                          background: '#d97706',
+                        <span aria-label={`${item.badge} waiting for approval`} style={{
+                          background: '#b45309',
                           color: '#fff',
                           fontSize: '11px',
                           fontWeight: 700,
@@ -163,7 +159,7 @@ function Navigation({ onLogout }: { onLogout: () => void }) {
           {showIosTip && (
             <div className="pwa-toast-ios" role="alert" style={{ fontSize: '11px', padding: '6px 10px', marginTop: 4 }}>
               <span>To install on iOS: tap Safari Share (⎋), then "Add to Home Screen" (⊞).</span>
-              <button type="button" onClick={() => setShowIosTip(false)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}>
+              <button type="button" aria-label="Dismiss install tip" onClick={() => setShowIosTip(false)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}>
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -171,7 +167,7 @@ function Navigation({ onLogout }: { onLogout: () => void }) {
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px' }}>
             <span style={{ fontSize: '11px', color: 'var(--mut)', fontWeight: 600 }}>THEME</span>
-            <ThemeToggle />
+            <ThemeToggle compact />
           </div>
           <ProfileSwitcher />
           <button
@@ -203,7 +199,7 @@ function Navigation({ onLogout }: { onLogout: () => void }) {
       {/* Mobile Phone Top Header */}
       <header className="mobile-top-header">
         <div className="mobile-brand">
-          <div className="brand-logo-sm" style={{ background: accentColor }}>YW</div>
+          <div className="brand-logo-sm" aria-hidden="true" style={{ background: 'var(--acc)' }}>YW</div>
           <div>
             <h2 className="mobile-brand-title">YerasWEg</h2>
             <span className="mobile-brand-badge">Clinical CMS</span>
@@ -211,12 +207,20 @@ function Navigation({ onLogout }: { onLogout: () => void }) {
         </div>
         <div className="mobile-header-actions">
           <Link
+            to="/content"
+            className={`mobile-icon-link ${location.pathname === '/content' ? 'active' : ''}`}
+            aria-label="Resources"
+            aria-current={location.pathname === '/content' ? 'page' : undefined}
+          >
+            <BookOpen className="w-5 h-5" />
+          </Link>
+          <Link
             to="/intake"
             className="mobile-quick-intake-btn"
             title="Register New Patient"
           >
             <UserPlus className="w-3.5 h-3.5 mr-1" />
-            <span>+ Patient</span>
+            <span>Patient</span>
           </Link>
           {canInstall && (
             <button
@@ -235,12 +239,12 @@ function Navigation({ onLogout }: { onLogout: () => void }) {
               <span>Install</span>
             </button>
           )}
-          <ThemeToggle />
+          <ThemeToggle compact />
         </div>
       </header>
 
       {/* Mobile Phone Bottom Navigation Bar: Streamlined into 4 ergonomic hubs */}
-      <nav className="mobile-bottom-nav">
+      <nav className="mobile-bottom-nav" aria-label="Main">
         {mobileNavTabs.map(tab => {
           const Icon = tab.icon;
           return (
@@ -248,18 +252,19 @@ function Navigation({ onLogout }: { onLogout: () => void }) {
               key={tab.path}
               to={tab.path}
               className={`mobile-nav-tab ${tab.isActive ? 'active' : ''}`}
+              aria-current={tab.isActive ? 'page' : undefined}
               style={{ position: 'relative' }}
             >
               <div style={{ position: 'relative', display: 'inline-block' }}>
-                <Icon className="w-5 h-5 mb-1" />
+                <Icon className="w-5 h-5 mb-1" aria-hidden="true" />
                 {Boolean(tab.badge && tab.badge > 0) && (
-                  <span style={{
+                  <span aria-label={`${tab.badge} waiting for approval`} style={{
                     position: 'absolute',
                     top: '-4px',
                     right: '-6px',
-                    background: '#d97706',
+                    background: '#b45309',
                     color: '#fff',
-                    fontSize: '9px',
+                    fontSize: '11px',
                     fontWeight: 700,
                     width: '15px',
                     height: '15px',
@@ -283,6 +288,7 @@ function Navigation({ onLogout }: { onLogout: () => void }) {
 }
 
 export default function App() {
+  useEscapeClosesModals();
   const [authState, setAuthState] = useState<'loading' | 'unauthenticated' | 'authenticated'>('loading');
 
   useEffect(() => {
@@ -345,18 +351,7 @@ export default function App() {
           <Navigation onLogout={handleLogout} />
           <main className="main-content">
             {isOffline && (
-              <div
-                role="status"
-                style={{
-                  margin: '0 0 12px',
-                  padding: '10px 14px',
-                  borderRadius: 8,
-                  background: '#fff4d6',
-                  color: '#5c4400',
-                  border: '1px solid #e8c766',
-                  fontSize: 14,
-                }}
-              >
+              <div role="status" className="status-banner-warning">
                 You are offline. Showing the last saved copy. Changes will not be saved until you are back online.
               </div>
             )}

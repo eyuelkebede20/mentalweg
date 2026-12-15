@@ -56,6 +56,14 @@ function getLuminance(r: number, g: number, b: number): number {
   return 0.2126 * rs + 0.7152 * gs + 0.0722 * bs;
 }
 
+// Text colour for content placed on the accent: whichever of white or near-black reads better.
+function onAccent(r: number, g: number, b: number): string {
+  const l = getLuminance(r, g, b);
+  const vsWhite = 1.05 / (l + 0.05);
+  const vsDark = (l + 0.05) / 0.0572; // #0f1714 (luminance 0.0072)
+  return vsWhite >= vsDark ? '#ffffff' : '#0f1714';
+}
+
 // Generate harmonized color palette tokens
 function applyAccentPalette(hex: string, isDark: boolean) {
   const rgb = hexToRgb(hex);
@@ -71,13 +79,16 @@ function applyAccentPalette(hex: string, isDark: boolean) {
     // In dark mode: ensure accent is sufficiently bright against dark backgrounds
     const lum = getLuminance(r, g, b);
     let displayHex = hex;
+    let shown = { r, g, b };
     // If the color is too dark, lighten it for dark mode visibility
     if (lum < 0.15) {
       const lr = Math.min(255, Math.round(r * 1.5 + 40));
       const lg = Math.min(255, Math.round(g * 1.5 + 40));
       const lb = Math.min(255, Math.round(b * 1.5 + 40));
       displayHex = `rgb(${lr}, ${lg}, ${lb})`;
+      shown = { r: lr, g: lg, b: lb };
     }
+    root.style.setProperty('--on-acc', onAccent(shown.r, shown.g, shown.b));
 
     const tr = Math.min(255, Math.round(r * 0.25 + 190));
     const tg = Math.min(255, Math.round(g * 0.25 + 190));
@@ -91,6 +102,7 @@ function applyAccentPalette(hex: string, isDark: boolean) {
     root.style.setProperty('--acc-rgb', `${r}, ${g}, ${b}`);
   } else {
     // In light mode: ensure accent is sufficiently deep against light surfaces
+    root.style.setProperty('--on-acc', onAccent(r, g, b));
     root.style.setProperty('--acc', hex);
     root.style.setProperty('--acc-hover', `rgba(${r}, ${g}, ${b}, 0.88)`);
     root.style.setProperty('--accbg', `rgba(${r}, ${g}, ${b}, 0.12)`);

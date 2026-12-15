@@ -94,6 +94,7 @@ export function ClientSearchSelect({
         handleSelect(filteredClients[highlightedIndex]);
       }
     } else if (e.key === 'Escape') {
+      if (isOpen) e.preventDefault(); // close only the list, not the modal around it
       setIsOpen(false);
     }
   };
@@ -365,7 +366,7 @@ export function ClientSearchSelect({
                             {client.isVerified && (
                               <span
                                 style={{
-                                  fontSize: '10px',
+                                  fontSize: '11px',
                                   fontWeight: 600,
                                   background: 'var(--success-bg)',
                                   color: 'var(--success)',
@@ -416,7 +417,7 @@ export function ClientSearchSelect({
                         alignItems: 'center',
                         gap: '6px',
                         background: 'var(--acc)',
-                        color: '#ffffff',
+                        color: 'var(--on-acc)',
                         border: 'none',
                         padding: '6px 14px',
                         borderRadius: '6px',

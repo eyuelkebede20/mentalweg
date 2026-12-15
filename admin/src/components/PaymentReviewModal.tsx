@@ -239,8 +239,8 @@ export function PaymentReviewModal({
     const low = p.toLowerCase();
     if (low.includes('telebirr')) return { bg: '#e0f2fe', text: '#0284c7', border: '#bae6fd' };
     if (low.includes('cbe')) return { bg: '#f3e8ff', text: '#7e22ce', border: '#e9d5ff' };
-    if (low.includes('dashen')) return { bg: '#dbeafe', text: '#1d4ed8', border: '#bfdbfe' };
-    if (low.includes('abyssinia') || low.includes('boa')) return { bg: '#fef9c3', text: '#a16207', border: '#fef08a' };
+    if (low.includes('dashen')) return { bg: '#dbeafe', text: '#1d4ed8', border: 'color-mix(in srgb, var(--info) 40%, transparent)' };
+    if (low.includes('abyssinia') || low.includes('boa')) return { bg: '#fef9c3', text: '#a16207', border: 'color-mix(in srgb, var(--warning) 40%, transparent)' };
     return { bg: 'var(--off)', text: 'var(--ink)', border: 'var(--line)' };
   };
   const providerColors = getProviderBadgeColor(payment.provider);
@@ -248,7 +248,7 @@ export function PaymentReviewModal({
   return (
     <div className="admin-modal-backdrop" onClick={onClose} style={{ zIndex: 10000 }}>
       <div 
-        className="admin-modal-card" 
+        className="admin-modal-card" role="dialog" aria-modal="true" 
         onClick={(e) => e.stopPropagation()}
         style={{
           maxWidth: '820px',
@@ -280,9 +280,9 @@ export function PaymentReviewModal({
                 fontWeight: 600,
                 padding: '2px 8px',
                 borderRadius: '12px',
-                background: '#fef3c7',
-                color: '#b45309',
-                border: '1px solid #fde68a',
+                background: 'var(--warning-bg)',
+                color: 'var(--warning)',
+                border: '1px solid color-mix(in srgb, var(--warning) 40%, transparent)',
               }}>
                 Needs Decision
               </span>
@@ -316,9 +316,9 @@ export function PaymentReviewModal({
         {errorMessage && (
           <div style={{
             padding: '10px 1.5rem',
-            background: '#fef2f2',
-            borderBottom: '1px solid #fecaca',
-            color: '#b91c1c',
+            background: 'var(--danger-bg)',
+            borderBottom: '1px solid color-mix(in srgb, var(--danger) 40%, transparent)',
+            color: 'var(--danger)',
             fontSize: '13px',
             display: 'flex',
             flexDirection: 'column',
@@ -330,8 +330,8 @@ export function PaymentReviewModal({
             </div>
             {telebirrBounce && (
               <div style={{
-                background: '#fff',
-                border: '1px solid #fca5a5',
+                background: 'var(--card)',
+                border: '1px solid color-mix(in srgb, var(--danger) 40%, transparent)',
                 borderRadius: '8px',
                 padding: '10px',
                 display: 'flex',
@@ -350,7 +350,7 @@ export function PaymentReviewModal({
                     style={{
                       fontSize: '12px',
                       fontWeight: 600,
-                      color: '#0284c7',
+                      color: 'var(--info)',
                       textDecoration: 'underline',
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -403,9 +403,9 @@ export function PaymentReviewModal({
         {reverifyFeedback && (
           <div style={{
             padding: '10px 1.5rem',
-            background: '#ecfdf5',
-            borderBottom: '1px solid #a7f3d0',
-            color: '#065f46',
+            background: 'var(--success-bg)',
+            borderBottom: '1px solid color-mix(in srgb, var(--success) 40%, transparent)',
+            color: 'var(--success)',
             fontSize: '13px',
             display: 'flex',
             alignItems: 'center',
@@ -480,8 +480,8 @@ export function PaymentReviewModal({
                   type="button"
                   onClick={handleCopyReference}
                   style={{
-                    background: copiedRef ? '#ecfdf5' : 'var(--off)',
-                    border: `1px solid ${copiedRef ? '#a7f3d0' : 'var(--line)'}`,
+                    background: copiedRef ? 'var(--success-bg)' : 'var(--off)',
+                    border: `1px solid ${copiedRef ? 'color-mix(in srgb, var(--success) 40%, transparent)' : 'var(--line)'}`,
                     color: copiedRef ? '#059669' : 'var(--ink)',
                     padding: '5px 10px',
                     borderRadius: '5px',
@@ -504,14 +504,14 @@ export function PaymentReviewModal({
                 marginTop: '10px',
                 padding: '10px 12px',
                 borderRadius: '8px',
-                background: timing.isStale ? '#fef2f2' : '#f0fdf4',
-                border: `1px solid ${timing.isStale ? '#fecaca' : '#bbf7d0'}`,
+                background: timing.isStale ? 'var(--danger-bg)' : 'var(--success-bg)',
+                border: `1px solid ${timing.isStale ? 'color-mix(in srgb, var(--danger) 40%, transparent)' : 'color-mix(in srgb, var(--success) 40%, transparent)'}`,
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)', display: 'flex', alignItems: 'center', gap: '5px' }}>
                     <Clock className="w-4 h-4 text-mut" /> Time of Payment:
                   </span>
-                  <strong style={{ fontSize: '13px', color: timing.isStale ? '#b91c1c' : '#15803d' }}>
+                  <strong style={{ fontSize: '13px', color: timing.isStale ? 'var(--danger)' : 'var(--success)' }}>
                     {timing.timeAgoText}
                   </strong>
                 </div>
@@ -521,7 +521,7 @@ export function PaymentReviewModal({
                 </div>
 
                 {timing.isStale && (
-                  <div style={{ marginTop: '6px', fontSize: '11px', fontWeight: 600, color: '#dc2626', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  <div style={{ marginTop: '6px', fontSize: '11px', fontWeight: 600, color: 'var(--danger)', display: 'flex', alignItems: 'center', gap: '4px' }}>
                     <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
                     Warning: Receipt is {timing.timeAgoText}. Verify whether this payment was made for this specific booking.
                   </div>
@@ -534,9 +534,9 @@ export function PaymentReviewModal({
                   marginTop: '8px', 
                   padding: '6px 10px', 
                   borderRadius: '6px', 
-                  background: payment.amountCents >= payment.session.feeDueCents ? '#ecfdf5' : '#fffbeb',
-                  color: payment.amountCents >= payment.session.feeDueCents ? '#065f46' : '#92400e',
-                  border: `1px solid ${payment.amountCents >= payment.session.feeDueCents ? '#a7f3d0' : '#fde68a'}`,
+                  background: payment.amountCents >= payment.session.feeDueCents ? 'var(--success-bg)' : 'var(--warning-bg)',
+                  color: payment.amountCents >= payment.session.feeDueCents ? 'var(--success)' : 'var(--warning)',
+                  border: `1px solid ${payment.amountCents >= payment.session.feeDueCents ? 'color-mix(in srgb, var(--success) 40%, transparent)' : 'color-mix(in srgb, var(--warning) 40%, transparent)'}`,
                   display: 'flex', 
                   alignItems: 'center', 
                   justifyContent: 'space-between',
@@ -602,7 +602,7 @@ export function PaymentReviewModal({
                   <span style={{
                     textTransform: 'capitalize',
                     fontWeight: 600,
-                    color: payment.session.status === 'confirmed' ? '#15803d' : '#b45309',
+                    color: payment.session.status === 'confirmed' ? 'var(--success)' : 'var(--warning)',
                   }}>
                     {payment.session.status?.replace('_', ' ')}
                   </span>
@@ -641,7 +641,7 @@ export function PaymentReviewModal({
             </div>
 
             {normalizedScreenshotUrl ? (
-              <div 
+              <button type="button" className="reset-button" aria-label={isZoomed ? "Zoom out of receipt" : "Zoom in on receipt"} 
                 style={{
                   background: '#0f1714',
                   borderRadius: '8px',
@@ -688,7 +688,7 @@ export function PaymentReviewModal({
                   <Maximize2 className="w-3 h-3" />
                   {isZoomed ? 'Fit to box' : 'Zoom in'}
                 </div>
-              </div>
+              </button>
             ) : (
               <div style={{
                 background: 'var(--off)',
@@ -723,11 +723,11 @@ export function PaymentReviewModal({
         {showRejectForm && (
           <div style={{
             padding: '1rem 1.5rem',
-            background: '#fff1f2',
+            background: 'var(--danger-bg)',
             borderTop: '1px solid #fecdd3',
             borderBottom: '1px solid #fecdd3',
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#be123c', fontWeight: 700, fontSize: '13px', marginBottom: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--danger)', fontWeight: 700, fontSize: '13px', marginBottom: '8px' }}>
               <AlertTriangle className="w-4 h-4" />
               Specify Rejection Reason (Cancels Session Reservation)
             </div>
@@ -741,7 +741,7 @@ export function PaymentReviewModal({
                   padding: '8px 10px',
                   borderRadius: '6px',
                   border: '1px solid #f43f5e',
-                  background: '#fff',
+                  background: 'var(--card)',
                   fontSize: '13px',
                   color: '#1e293b',
                 }}
@@ -814,9 +814,9 @@ export function PaymentReviewModal({
                 style={{
                   padding: '8px 16px',
                   borderRadius: '8px',
-                  border: '1px solid #fecaca',
-                  background: '#fff',
-                  color: '#dc2626',
+                  border: '1px solid color-mix(in srgb, var(--danger) 40%, transparent)',
+                  background: 'var(--card)',
+                  color: 'var(--danger)',
                   fontSize: '13px',
                   fontWeight: 600,
                   cursor: 'pointer',
@@ -903,7 +903,7 @@ export function PaymentReviewModal({
                     borderRadius: '8px',
                     border: 'none',
                     background: 'var(--acc)',
-                    color: '#fff',
+                    color: 'var(--on-acc)',
                     fontSize: '13px',
                     fontWeight: 700,
                     cursor: 'pointer',

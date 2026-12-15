@@ -300,11 +300,13 @@ export default function TodayPage() {
 
   // Format Ethiopian and Gregorian Date
   const today = new Date();
+  // ICU appends an era marker ("ERA1") to Ethiopian years; it means nothing to readers.
   const ethiopianDate = new Intl.DateTimeFormat('en-u-ca-ethiopic', {
+    timeZone: 'Africa/Addis_Ababa',
     day: 'numeric',
     month: 'long',
     year: 'numeric'
-  }).format(today);
+  }).format(today).replace(/\s*ERA\d+/g, '');
 
   const gregorianDate = today.toLocaleDateString('en-US', {
     weekday: 'long',
@@ -388,7 +390,7 @@ export default function TodayPage() {
           </div>
         </div>
         <div style={{ background: 'var(--card)', padding: '1.1rem 1.25rem', borderRadius: '10px', border: '1px solid var(--line)' }}>
-          <div style={{ fontSize: '28px', fontWeight: 700, color: '#165b38', fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>
+          <div style={{ fontSize: '28px', fontWeight: 700, color: 'var(--success)', fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>
             {data?.stats.confirmedToday ?? 0}
           </div>
           <div style={{ fontSize: '13px', color: 'var(--mut)', marginTop: '6px' }}>
@@ -404,15 +406,15 @@ export default function TodayPage() {
           </div>
         </div>
         <div style={{
-          background: needsAttentionCount > 0 ? '#fdf2f2' : 'var(--card)',
+          background: needsAttentionCount > 0 ? 'var(--danger-bg)' : 'var(--card)',
           padding: '1.1rem 1.25rem',
           borderRadius: '10px',
-          border: `1px solid ${needsAttentionCount > 0 ? '#f8b4b4' : 'var(--line)'}`
+          border: `1px solid ${needsAttentionCount > 0 ? 'color-mix(in srgb, var(--danger) 40%, transparent)' : 'var(--line)'}`
         }}>
-          <div style={{ fontSize: '28px', fontWeight: 700, color: needsAttentionCount > 0 ? '#9b1c1c' : 'var(--ink)', fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>
+          <div style={{ fontSize: '28px', fontWeight: 700, color: needsAttentionCount > 0 ? 'var(--danger)' : 'var(--ink)', fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>
             {needsAttentionCount}
           </div>
-          <div style={{ fontSize: '13px', color: needsAttentionCount > 0 ? '#9b1c1c' : 'var(--mut)', marginTop: '6px', fontWeight: needsAttentionCount > 0 ? 600 : 400 }}>
+          <div style={{ fontSize: '13px', color: needsAttentionCount > 0 ? 'var(--danger)' : 'var(--mut)', marginTop: '6px', fontWeight: needsAttentionCount > 0 ? 600 : 400 }}>
             Needs attention
           </div>
         </div>
@@ -422,7 +424,7 @@ export default function TodayPage() {
       {needsAttentionCount > 0 && (
         <section style={{ marginBottom: '2rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
-            <AlertTriangle className="w-5 h-5" style={{ color: '#c53030' }} />
+            <AlertTriangle className="w-5 h-5" style={{ color: 'var(--danger)' }} />
             <h2 style={{ fontSize: '17px', margin: 0, color: 'var(--ink)' }}>Needs Attention ({needsAttentionCount})</h2>
           </div>
 
@@ -433,7 +435,7 @@ export default function TodayPage() {
                 key={`patient-${patient.id}`}
                 style={{
                   background: 'var(--card)',
-                  border: '1px solid #fed7aa',
+                  border: '1px solid color-mix(in srgb, var(--warning) 40%, transparent)',
                   borderRadius: '10px',
                   padding: '1rem',
                   display: 'flex',
@@ -445,7 +447,7 @@ export default function TodayPage() {
               >
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                    <span style={{ background: '#fffbeb', color: '#b45309', fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '4px' }}>
+                    <span style={{ background: 'var(--warning-bg)', color: 'var(--warning)', fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '4px' }}>
                       Patient Approval Required
                     </span>
                     <strong style={{ fontSize: '15px' }}>{patient.displayName}</strong>
@@ -490,7 +492,7 @@ export default function TodayPage() {
                 key={p.id}
                 style={{
                   background: 'var(--card)',
-                  border: '1px solid #f8b4b4',
+                  border: '1px solid color-mix(in srgb, var(--danger) 40%, transparent)',
                   borderRadius: '10px',
                   padding: '1rem',
                   display: 'flex',
@@ -502,7 +504,7 @@ export default function TodayPage() {
               >
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                    <span style={{ background: '#fdf2f2', color: '#9b1c1c', fontSize: '11px', fontWeight: 600, padding: '2px 8px', borderRadius: '4px' }}>
+                    <span style={{ background: 'var(--danger-bg)', color: 'var(--danger)', fontSize: '11px', fontWeight: 600, padding: '2px 8px', borderRadius: '4px' }}>
                       Pending review
                     </span>
                     <strong style={{ fontSize: '15px' }}>{p.client?.displayName || 'Client Booking'}</strong>
@@ -534,9 +536,9 @@ export default function TodayPage() {
                       borderRadius: '6px',
                       fontSize: '11px',
                       fontWeight: 600,
-                      background: p.timing.isStale ? '#fee2e2' : '#f0fdf4',
-                      color: p.timing.isStale ? '#991b1b' : '#166534',
-                      border: `1px solid ${p.timing.isStale ? '#fca5a5' : '#bbf7d0'}`,
+                      background: p.timing.isStale ? 'var(--danger-bg)' : 'var(--success-bg)',
+                      color: p.timing.isStale ? 'var(--danger)' : 'var(--success)',
+                      border: `1px solid ${p.timing.isStale ? 'color-mix(in srgb, var(--danger) 40%, transparent)' : 'color-mix(in srgb, var(--success) 40%, transparent)'}`,
                     }}>
                       <Clock className="w-3.5 h-3.5" />
                       <span>Time of Payment: <strong>{p.timing.timeAgoText}</strong> ({p.timing.receiptDateFormatted})</span>
@@ -549,9 +551,9 @@ export default function TodayPage() {
                     onClick={() => handleRejectPaymentQuick(p.id)}
                     disabled={actionLoading === p.id}
                     style={{
-                      background: '#fff',
-                      border: '1px solid #fecaca',
-                      color: '#dc2626',
+                      background: 'var(--card)',
+                      border: '1px solid color-mix(in srgb, var(--danger) 40%, transparent)',
+                      color: 'var(--danger)',
                       padding: '8px 12px',
                       borderRadius: '6px',
                       fontSize: '12px',
@@ -567,9 +569,9 @@ export default function TodayPage() {
                     onClick={() => handleConfirmPaymentQuick(p.id)}
                     disabled={actionLoading === p.id}
                     style={{
-                      background: '#ecfdf5',
-                      border: '1px solid #a7f3d0',
-                      color: '#065f46',
+                      background: 'var(--success-bg)',
+                      border: '1px solid color-mix(in srgb, var(--success) 40%, transparent)',
+                      color: 'var(--success)',
                       padding: '8px 14px',
                       borderRadius: '6px',
                       fontSize: '12px',
@@ -590,7 +592,7 @@ export default function TodayPage() {
                     style={{
                       background: 'var(--acc)',
                       border: 'none',
-                      color: '#fff',
+                      color: 'var(--on-acc)',
                       padding: '8px 14px',
                       borderRadius: '6px',
                       fontSize: '12px',
@@ -725,7 +727,7 @@ export default function TodayPage() {
                           {s.client?.displayName || 'Reserved Slot'}
                         </strong>
                         {s.client?.isVerified && (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#e3f7ed', color: '#165b38', fontSize: '11px', fontWeight: 600, padding: '2px 8px', borderRadius: '12px' }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: 'var(--success-bg)', color: 'var(--success)', fontSize: '11px', fontWeight: 600, padding: '2px 8px', borderRadius: '12px' }}>
                             <ShieldCheck className="w-3.5 h-3.5" /> Verified Weekly Client
                           </span>
                         )}
@@ -750,7 +752,7 @@ export default function TodayPage() {
                             href={`https://wa.me/${s.client.phoneE164.replace(/[^0-9]/g, '')}`}
                             target="_blank"
                             rel="noreferrer"
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#165b38', textDecoration: 'none', fontWeight: 600 }}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--success)', textDecoration: 'none', fontWeight: 600 }}
                           >
                             <MessageSquare className="w-3.5 h-3.5" /> WhatsApp
                           </a>
@@ -766,8 +768,8 @@ export default function TodayPage() {
                         fontWeight: 700,
                         padding: '4px 10px',
                         borderRadius: '20px',
-                        background: isAttended ? '#dbeafe' : isNoShow ? '#fee2e2' : isConfirmed ? '#d6ebe4' : '#fef3c7',
-                        color: isAttended ? '#1e40af' : isNoShow ? '#991b1b' : isConfirmed ? '#16382f' : '#92400e',
+                        background: isAttended ? 'var(--info-bg)' : isNoShow ? 'var(--danger-bg)' : isConfirmed ? '#d6ebe4' : 'var(--warning-bg)',
+                        color: isAttended ? '#1e40af' : isNoShow ? 'var(--danger)' : isConfirmed ? '#16382f' : 'var(--warning)',
                       }}>
                         {s.status.replace('_', ' ')}
                       </span>
@@ -780,8 +782,8 @@ export default function TodayPage() {
                             disabled={actionLoading === s.id}
                             style={{
                               background: 'var(--card)',
-                              border: '1px solid #bfdbfe',
-                              color: '#1d4ed8',
+                              border: '1px solid color-mix(in srgb, var(--info) 40%, transparent)',
+                              color: 'var(--info)',
                               padding: '5px 10px',
                               borderRadius: '6px',
                               fontSize: '12px',
@@ -798,8 +800,8 @@ export default function TodayPage() {
                             disabled={actionLoading === s.id}
                             style={{
                               background: 'var(--card)',
-                              border: '1px solid #fecaca',
-                              color: '#dc2626',
+                              border: '1px solid color-mix(in srgb, var(--danger) 40%, transparent)',
+                              color: 'var(--danger)',
                               padding: '5px 10px',
                               borderRadius: '6px',
                               fontSize: '12px',
@@ -878,7 +880,7 @@ export default function TodayPage() {
                               display: 'flex',
                               alignItems: 'center',
                               gap: '4px',
-                              color: '#fff'
+                              color: 'var(--on-acc)'
                             }}
                           >
                             <MessageSquare className="w-3.5 h-3.5" /> Send SMS
@@ -938,7 +940,7 @@ export default function TodayPage() {
       {/* SCREENSHOT PREVIEW MODAL */}
       {viewScreenshotUrl && (
         <div className="admin-modal-backdrop">
-          <div className="admin-modal-card" style={{ maxWidth: '600px', width: '100%', overflow: 'hidden' }}>
+          <div className="admin-modal-card" role="dialog" aria-modal="true" style={{ maxWidth: '600px', width: '100%', overflow: 'hidden' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem 1.25rem', borderBottom: '1px solid var(--line)' }}>
               <h3 style={{ margin: 0, fontSize: '16px', color: 'var(--ink)' }}>Receipt Screenshot Preview</h3>
               <button

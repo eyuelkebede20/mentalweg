@@ -261,7 +261,7 @@ export default function CalendarPage() {
         day: 'numeric',
         month: 'short',
         year: 'numeric'
-      }).format(start);
+      }).format(start).replace(/\s*ERA\d+/g, '');
       const getEthH = (d: Date) => {
         const h = d.getHours();
         const ethH = ((h + 6) % 12) || 12;
@@ -675,7 +675,7 @@ export default function CalendarPage() {
           transform: 'translateX(-50%)',
           zIndex: 9999,
           background: 'var(--ink)',
-          color: '#fff',
+          color: 'var(--bg)',
           padding: '14px 20px',
           borderRadius: '12px',
           boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
@@ -697,7 +697,7 @@ export default function CalendarPage() {
               <button
                 onClick={() => handleSendNotification('email')}
                 style={{
-                  background: '#fff',
+                  background: 'var(--card)',
                   color: 'var(--ink)',
                   border: 'none',
                   padding: '6px 12px',
@@ -719,7 +719,7 @@ export default function CalendarPage() {
                 onClick={() => handleSendNotification('sms')}
                 style={{
                   background: 'var(--acc)',
-                  color: '#fff',
+                  color: 'var(--on-acc)',
                   border: 'none',
                   padding: '6px 12px',
                   borderRadius: '6px',
@@ -804,7 +804,7 @@ export default function CalendarPage() {
                 fontSize: '13px'
               }}
             >
-              <Ban className="w-4 h-4" style={{ color: '#dc2626' }} /> Block Time
+              <Ban className="w-4 h-4" style={{ color: 'var(--danger)' }} /> Block Time
             </button>
 
             <button
@@ -836,8 +836,8 @@ export default function CalendarPage() {
                 border: 'none',
                 borderRadius: 0,
                 padding: '6px 12px',
-                background: calendarView === 'timeGridDay' ? 'var(--acc)' : '#fff',
-                color: calendarView === 'timeGridDay' ? '#fff' : 'var(--ink)',
+                background: calendarView === 'timeGridDay' ? 'var(--acc)' : 'var(--card)',
+                color: calendarView === 'timeGridDay' ? 'var(--on-acc)' : 'var(--ink)',
                 fontWeight: 600,
                 fontSize: '12px',
               }}
@@ -850,8 +850,8 @@ export default function CalendarPage() {
                 border: 'none',
                 borderRadius: 0,
                 padding: '6px 12px',
-                background: calendarView === 'timeGridWeek' ? 'var(--acc)' : '#fff',
-                color: calendarView === 'timeGridWeek' ? '#fff' : 'var(--ink)',
+                background: calendarView === 'timeGridWeek' ? 'var(--acc)' : 'var(--card)',
+                color: calendarView === 'timeGridWeek' ? 'var(--on-acc)' : 'var(--ink)',
                 fontWeight: 600,
                 fontSize: '12px',
               }}
@@ -983,7 +983,7 @@ export default function CalendarPage() {
             if (e.target === e.currentTarget) closeSlotModal();
           }}
         >
-          <div className="admin-modal-card" style={{ padding: '1.75rem', maxWidth: '560px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div className="admin-modal-card" role="dialog" aria-modal="true" style={{ padding: '1.75rem', maxWidth: '560px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }}>
             
             {/* Header */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1rem' }}>
@@ -1055,9 +1055,8 @@ export default function CalendarPage() {
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   {/* OPTION 1: QUICK SLOT */}
-                  <div
+                  <button type="button" className="reset-button slot-choice-card"
                     onClick={() => setSlotModalTab('quick_slot')}
-                    className="slot-choice-card"
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -1109,12 +1108,11 @@ export default function CalendarPage() {
                       </div>
                     </div>
                     <ChevronRight className="w-5 h-5" style={{ color: 'var(--acc)', flexShrink: 0 }} />
-                  </div>
+                  </button>
 
                   {/* OPTION 2: WEEKLY SERIES */}
-                  <div
+                  <button type="button" className="reset-button slot-choice-card"
                     onClick={() => setSlotModalTab('weekly_series')}
-                    className="slot-choice-card"
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -1133,7 +1131,7 @@ export default function CalendarPage() {
                           height: '42px',
                           borderRadius: '10px',
                           background: 'rgba(37, 99, 235, 0.1)',
-                          color: '#2563eb',
+                          color: 'var(--info)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
@@ -1153,7 +1151,7 @@ export default function CalendarPage() {
                             padding: '2px 6px',
                             borderRadius: '4px',
                             background: 'rgba(37, 99, 235, 0.1)',
-                            color: '#2563eb',
+                            color: 'var(--info)',
                             textTransform: 'uppercase',
                             letterSpacing: '0.04em'
                           }}>
@@ -1165,13 +1163,12 @@ export default function CalendarPage() {
                         </span>
                       </div>
                     </div>
-                    <ChevronRight className="w-5 h-5" style={{ color: '#2563eb', flexShrink: 0 }} />
-                  </div>
+                    <ChevronRight className="w-5 h-5" style={{ color: 'var(--info)', flexShrink: 0 }} />
+                  </button>
 
                   {/* OPTION 3: BLOCK OUT TIME */}
-                  <div
+                  <button type="button" className="reset-button slot-choice-card"
                     onClick={() => setSlotModalTab('block_time')}
-                    className="slot-choice-card"
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -1190,14 +1187,14 @@ export default function CalendarPage() {
                           height: '42px',
                           borderRadius: '10px',
                           background: 'rgba(220, 38, 38, 0.1)',
-                          color: '#dc2626',
+                          color: 'var(--danger)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           flexShrink: 0,
                         }}
                       >
-                        <Ban className="w-5 h-5" style={{ color: '#dc2626' }} />
+                        <Ban className="w-5 h-5" style={{ color: 'var(--danger)' }} />
                       </div>
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1210,7 +1207,7 @@ export default function CalendarPage() {
                             padding: '2px 6px',
                             borderRadius: '4px',
                             background: 'rgba(220, 38, 38, 0.1)',
-                            color: '#dc2626',
+                            color: 'var(--danger)',
                             textTransform: 'uppercase',
                             letterSpacing: '0.04em'
                           }}>
@@ -1222,8 +1219,8 @@ export default function CalendarPage() {
                         </span>
                       </div>
                     </div>
-                    <ChevronRight className="w-5 h-5" style={{ color: '#dc2626', flexShrink: 0 }} />
-                  </div>
+                    <ChevronRight className="w-5 h-5" style={{ color: 'var(--danger)', flexShrink: 0 }} />
+                  </button>
                 </div>
               </div>
             ) : (
@@ -1311,7 +1308,7 @@ export default function CalendarPage() {
                         border: '1.5px solid',
                         borderColor: slotModalTab === 'block_time' ? '#ef4444' : 'var(--line)',
                         background: slotModalTab === 'block_time' ? 'rgba(239, 68, 68, 0.08)' : 'var(--card)',
-                        color: slotModalTab === 'block_time' ? '#b91c1c' : 'var(--mut)',
+                        color: slotModalTab === 'block_time' ? 'var(--danger)' : 'var(--mut)',
                         fontWeight: 700,
                         fontSize: '12px',
                         cursor: 'pointer',
@@ -1385,8 +1382,8 @@ export default function CalendarPage() {
                 ) : (
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '1rem' }}>
                     <div>
-                      <label className="admin-label">Patient Name *</label>
-                      <input
+                      <label className="admin-label" htmlFor="f-calendar-patient-name">Patient Name *</label>
+                      <input id="f-calendar-patient-name"
                         type="text"
                         required
                         placeholder="e.g. Abebe Bikila"
@@ -1396,8 +1393,8 @@ export default function CalendarPage() {
                       />
                     </div>
                     <div>
-                      <label className="admin-label">Phone Number *</label>
-                      <input
+                      <label className="admin-label" htmlFor="f-calendar-phone-number">Phone Number *</label>
+                      <input id="f-calendar-phone-number"
                         type="tel"
                         required
                         placeholder="e.g. 0911234567"
@@ -1407,8 +1404,8 @@ export default function CalendarPage() {
                       />
                     </div>
                     <div style={{ gridColumn: 'span 2' }}>
-                      <label className="admin-label">Email (Optional)</label>
-                      <input
+                      <label className="admin-label" htmlFor="f-calendar-email-optional">Email (Optional)</label>
+                      <input id="f-calendar-email-optional"
                         type="email"
                         placeholder="patient@example.com"
                         value={newClientEmail}
@@ -1427,8 +1424,8 @@ export default function CalendarPage() {
 
                 <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px', marginBottom: '1rem' }}>
                   <div>
-                    <label className="admin-label">Start Time (Local)</label>
-                    <input
+                    <label className="admin-label" htmlFor="f-calendar-start-time-local">Start Time (Local)</label>
+                    <input id="f-calendar-start-time-local"
                       type="datetime-local"
                       required
                       value={bookingStartUtc}
@@ -1437,8 +1434,8 @@ export default function CalendarPage() {
                     />
                   </div>
                   <div>
-                    <label className="admin-label">Duration</label>
-                    <select
+                    <label className="admin-label" htmlFor="f-calendar-duration">Duration</label>
+                    <select id="f-calendar-duration"
                       value={bookingDuration}
                       onChange={e => setBookingDuration(Number(e.target.value))}
                       className="admin-select"
@@ -1457,8 +1454,8 @@ export default function CalendarPage() {
                 </div>
 
                 <div className="admin-form-group" style={{ marginBottom: '1.25rem' }}>
-                  <label className="admin-label">Private Clinical / Admin Note</label>
-                  <input
+                  <label className="admin-label" htmlFor="f-calendar-private-clinical-admin-note">Private Clinical / Admin Note</label>
+                  <input id="f-calendar-private-clinical-admin-note"
                     type="text"
                     placeholder="e.g. In-person consultation, referral follow-up"
                     value={bookingNote}
@@ -1467,7 +1464,7 @@ export default function CalendarPage() {
                   />
                 </div>
 
-                <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '10px 12px', borderRadius: '8px', marginBottom: '1.25rem', fontSize: '12px', color: '#166534' }}>
+                <div style={{ background: 'var(--success-bg)', border: '1px solid color-mix(in srgb, var(--success) 40%, transparent)', padding: '10px 12px', borderRadius: '8px', marginBottom: '1.25rem', fontSize: '12px', color: 'var(--success)' }}>
                   <strong>Direct Scheduling:</strong> Payment verification is automatically waived for clinical self-bookings. The appointment is immediately confirmed.
                 </div>
 
@@ -1515,8 +1512,8 @@ export default function CalendarPage() {
                 </div>
 
                 <div className="admin-form-group">
-                  <label className="admin-label">Reason / Label *</label>
-                  <input
+                  <label className="admin-label" htmlFor="f-calendar-reason-label">Reason / Label *</label>
+                  <input id="f-calendar-reason-label"
                     type="text"
                     required
                     placeholder="e.g. Personal Time, Maintenance, Clinical Supervision"
@@ -1528,8 +1525,8 @@ export default function CalendarPage() {
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '1.25rem' }}>
                   <div>
-                    <label className="admin-label">Block Start (Local)</label>
-                    <input
+                    <label className="admin-label" htmlFor="f-calendar-block-start-local">Block Start (Local)</label>
+                    <input id="f-calendar-block-start-local"
                       type="datetime-local"
                       required
                       value={blockStart}
@@ -1538,8 +1535,8 @@ export default function CalendarPage() {
                     />
                   </div>
                   <div>
-                    <label className="admin-label">Block End (Local)</label>
-                    <input
+                    <label className="admin-label" htmlFor="f-calendar-block-end-local">Block End (Local)</label>
+                    <input id="f-calendar-block-end-local"
                       type="datetime-local"
                       required
                       value={blockEnd}
@@ -1590,8 +1587,8 @@ export default function CalendarPage() {
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '1rem' }}>
                   <div>
-                    <label className="admin-label">Day of Week</label>
-                    <select
+                    <label className="admin-label" htmlFor="f-calendar-day-of-week">Day of Week</label>
+                    <select id="f-calendar-day-of-week"
                       value={seriesWeekday}
                       onChange={e => setSeriesWeekday(Number(e.target.value))}
                       className="admin-select"
@@ -1603,8 +1600,8 @@ export default function CalendarPage() {
                   </div>
 
                   <div>
-                    <label className="admin-label">Start Time (Local)</label>
-                    <input
+                    <label className="admin-label" htmlFor="f-calendar-start-time-local-2">Start Time (Local)</label>
+                    <input id="f-calendar-start-time-local-2"
                       type="time"
                       required
                       value={seriesStartTime}
@@ -1616,8 +1613,8 @@ export default function CalendarPage() {
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px', marginBottom: '1.25rem' }}>
                   <div>
-                    <label className="admin-label">Starts On *</label>
-                    <input
+                    <label className="admin-label" htmlFor="f-calendar-starts-on">Starts On *</label>
+                    <input id="f-calendar-starts-on"
                       type="date"
                       required
                       value={seriesStartsOn}
@@ -1626,8 +1623,8 @@ export default function CalendarPage() {
                     />
                   </div>
                   <div>
-                    <label className="admin-label">Ends On (Optional)</label>
-                    <input
+                    <label className="admin-label" htmlFor="f-calendar-ends-on-optional">Ends On (Optional)</label>
+                    <input id="f-calendar-ends-on-optional"
                       type="date"
                       value={seriesEndsOn}
                       onChange={e => setSeriesEndsOn(e.target.value)}
@@ -1635,8 +1632,8 @@ export default function CalendarPage() {
                     />
                   </div>
                   <div>
-                    <label className="admin-label">Duration</label>
-                    <select
+                    <label className="admin-label" htmlFor="f-calendar-duration-2">Duration</label>
+                    <select id="f-calendar-duration-2"
                       value={seriesDuration}
                       onChange={e => setSeriesDuration(Number(e.target.value))}
                       className="admin-select"
@@ -1684,10 +1681,10 @@ export default function CalendarPage() {
       {/* MODAL: BLOCKED TIME DETAILS (WHEN CLICKING AN EXISTING BLOCKED TIME) */}
       {selectedBlock && (
         <div className="admin-modal-backdrop">
-          <div className="admin-modal-card" style={{ padding: '1.75rem', maxWidth: '440px', width: '100%' }}>
+          <div className="admin-modal-card" role="dialog" aria-modal="true" style={{ padding: '1.75rem', maxWidth: '440px', width: '100%' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.1)', color: '#dc2626', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.1)', color: 'var(--danger)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <Ban className="w-4 h-4" />
                 </div>
                 <div>
@@ -1739,7 +1736,7 @@ export default function CalendarPage() {
       {/* MODAL: SESSION DETAILS & ATTENDANCE ACTIONS */}
       {selectedSession && (
         <div className="admin-modal-backdrop">
-          <div className="admin-modal-card" style={{ padding: '1.75rem', maxWidth: '480px', width: '100%' }}>
+          <div className="admin-modal-card" role="dialog" aria-modal="true" style={{ padding: '1.75rem', maxWidth: '480px', width: '100%' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
               <h3 style={{ margin: 0, fontSize: '18px', color: 'var(--ink)' }}>Consultation Details</h3>
               <button onClick={() => setSelectedSession(null)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--mut)' }}>
@@ -1760,7 +1757,7 @@ export default function CalendarPage() {
                   <a href={`tel:${selectedSession.clientPhone}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--acc)', textDecoration: 'none', fontWeight: 600 }}>
                     <Phone className="w-3.5 h-3.5" /> Call
                   </a>
-                  <a href={`https://wa.me/${selectedSession.clientPhone.replace(/[^0-9]/g, '')}`} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#165b38', textDecoration: 'none', fontWeight: 600 }}>
+                  <a href={`https://wa.me/${selectedSession.clientPhone.replace(/[^0-9]/g, '')}`} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--success)', textDecoration: 'none', fontWeight: 600 }}>
                     <MessageSquare className="w-3.5 h-3.5" /> WhatsApp
                   </a>
                 </div>
@@ -1770,15 +1767,15 @@ export default function CalendarPage() {
             {/* PAYMENT DETAILS & IMMEDIATE APPROVAL */}
             {(selectedSession.paymentReference || selectedSession.paymentId || selectedSession.paymentScreenshotPath || selectedSession.status === 'needs_review' || selectedSession.status === 'awaiting_payment') && (
               <div style={{
-                background: selectedSession.paymentVerified ? '#f0fdf4' : '#fffbeb',
-                border: `1px solid ${selectedSession.paymentVerified ? '#bbf7d0' : '#fde68a'}`,
+                background: selectedSession.paymentVerified ? 'var(--success-bg)' : 'var(--warning-bg)',
+                border: `1px solid ${selectedSession.paymentVerified ? 'color-mix(in srgb, var(--success) 40%, transparent)' : 'color-mix(in srgb, var(--warning) 40%, transparent)'}`,
                 padding: '1rem',
                 borderRadius: '8px',
                 marginBottom: '1.25rem',
                 fontSize: '13px'
               }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <span style={{ fontWeight: 700, color: selectedSession.paymentVerified ? '#166534' : '#92400e', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <span style={{ fontWeight: 700, color: selectedSession.paymentVerified ? 'var(--success)' : 'var(--warning)', display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <CreditCard className="w-4 h-4" />
                     Payment Details: {selectedSession.paymentVerified ? 'Verified' : 'Pending Approval'}
                   </span>
@@ -1787,8 +1784,8 @@ export default function CalendarPage() {
                     fontWeight: 600,
                     padding: '2px 8px',
                     borderRadius: '12px',
-                    background: selectedSession.paymentVerified ? '#dcfce7' : '#fef3c7',
-                    color: selectedSession.paymentVerified ? '#15803d' : '#b45309'
+                    background: selectedSession.paymentVerified ? 'var(--success-bg)' : 'var(--warning-bg)',
+                    color: selectedSession.paymentVerified ? 'var(--success)' : 'var(--warning)'
                   }}>
                     {selectedSession.paymentVerified ? 'Approved' : 'Needs Review'}
                   </span>
@@ -1862,7 +1859,7 @@ export default function CalendarPage() {
                         borderRadius: '6px',
                         border: 'none',
                         background: 'var(--acc)',
-                        color: '#fff',
+                        color: 'var(--on-acc)',
                         fontSize: '12px',
                         fontWeight: 700,
                         cursor: 'pointer',
@@ -1894,9 +1891,9 @@ export default function CalendarPage() {
                     flex: 1,
                     padding: '8px',
                     borderRadius: '8px',
-                    border: '1px solid #bfdbfe',
+                    border: '1px solid color-mix(in srgb, var(--info) 40%, transparent)',
                     background: selectedSession.status === 'attended' ? '#2563eb' : 'var(--card)',
-                    color: selectedSession.status === 'attended' ? '#fff' : '#1d4ed8',
+                    color: selectedSession.status === 'attended' ? '#fff' : 'var(--info)',
                     fontWeight: 600,
                     cursor: 'pointer',
                     fontSize: '12px',
@@ -1912,9 +1909,9 @@ export default function CalendarPage() {
                     flex: 1,
                     padding: '8px',
                     borderRadius: '8px',
-                    border: '1px solid #fecaca',
+                    border: '1px solid color-mix(in srgb, var(--danger) 40%, transparent)',
                     background: selectedSession.status === 'no_show' ? '#dc2626' : 'var(--card)',
-                    color: selectedSession.status === 'no_show' ? '#fff' : '#dc2626',
+                    color: selectedSession.status === 'no_show' ? '#fff' : 'var(--danger)',
                     fontWeight: 600,
                     cursor: 'pointer',
                     fontSize: '12px',
@@ -1932,7 +1929,7 @@ export default function CalendarPage() {
                     borderRadius: '8px',
                     border: '1px solid var(--line)',
                     background: selectedSession.status === 'confirmed' ? 'var(--acc)' : 'var(--card)',
-                    color: selectedSession.status === 'confirmed' ? '#fff' : 'var(--ink)',
+                    color: selectedSession.status === 'confirmed' ? 'var(--on-acc)' : 'var(--ink)',
                     fontWeight: 600,
                     cursor: 'pointer',
                     fontSize: '12px',

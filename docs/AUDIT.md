@@ -39,10 +39,10 @@ Most fixes were made in the working tree after this audit; the rest were finishe
 | P1-7 Neutral wording | Client-facing text done: emails, push, and the `.ics` file (2026-12-15). Landing-page marketing copy and default branding still say "psychology", which the spec allows for the landing page; she can edit them in Settings | test (`.ics`) |
 | P1-8 Client export, delete clears auth fields | Done | [CODE] |
 | P1-9 Nightly encrypted backup and restore procedure | **Done 2026-12-15.** `backup.service.ts`, `npm run backup:now` / `backup:restore`, `docs/BACKUP.md`. Copying off the server is a host task | [RUN] backup, restore (`integrity_check=ok`) and wrong-key rejection; test |
-| P1-10 `foreign_keys` on | Done. Not re-checked whether one schema source remains | [CODE] grep |
+| P1-10 `foreign_keys` on, one schema source | Done. **Re-checked 2026-12-16:** three schema sources had drifted. The boot SQL in `src/db/index.ts` is now the only source. `schema.sql` is generated from it (`npm run db:schema`) and no longer seeds a default `admin123` login. The stale Drizzle migration, `drizzle.config.ts` and the `db:push`/`db:generate` scripts were removed | [RUN] generated schema matches boot DB |
 | P1-11 Test isolation, tests for P0 items | Done | test run |
 | P1-12 Dockerfile | Done (`verifier-api` copy removed). The deploy target is still the owner's choice | [CODE] |
-| P1-13 Duplicate calendar events | Not re-checked | — |
+| P1-13 Duplicate calendar events | **Re-checked 2026-12-16:** fixed (one row per session). The route also loaded every payment ever made on each calendar fetch; now only payments for sessions in the visible range | [CODE] |
 | P2-1 Push end to end | **Done 2026-12-15.** VAPID keys come from env or are saved once to `DATA_DIR/vapid.json`; public-key, subscribe (upsert), unsubscribe and test routes; dead subscriptions removed; SW `push` and `notificationclick` handlers (`admin/public/push-sw.js`); Settings → "Appointment notifications", with iOS Add to Home Screen guidance | test (routes); **not yet tested on a real iPhone** |
 | P2-2 Morning summary | Done (counts and times, no names) | [CODE] |
 | P2-3 Offline read-only snapshot | **Done 2026-12-15.** Workbox `NetworkFirst` cache of admin GET data and `/auth/me` (14 days, receipts excluded); offline banner; cache cleared on sign-out | [CODE] built `sw.js` checked; **not yet tested on a device** |
@@ -50,7 +50,7 @@ Most fixes were made in the working tree after this audit; the rest were finishe
 | P2-5 60/90, guardian, consent | Server side done. **Late-booking notice and area-only address not built** (`DECISIONS.md` D4, D5) | [CODE] |
 | P2-6 Confirmation and reschedule emails with `.ics` | **Done 2026-12-15.** Sent on auto confirm, admin confirm, re-verify, patient-portal booking, and verified-client reschedule. The signed `/api/ics/:id` route is not built (the confirmation page builds the `.ics` in the browser) | test (`.ics` content) |
 | P2-7 Screenshot retention | **Done 2026-12-15.** Setting `receiptRetentionDays` (90); nightly; keeps pending-review receipts and payment rows | test |
-| P2-8 Money by Addis date | Dashboard uses Addis day and month boundaries. Ethiopian-month grouping not re-checked | [CODE] |
+| P2-8 Money by Addis date | **Re-checked 2026-12-16.** Addis day/month boundaries were correct, but the Ethiopian toggle only reformatted dates and the "30-day" chart showed all days. Added monthly totals in both calendars (`src/utils/calendarMonth.ts`), current Ethiopian-month total, a real 30-day window, Addis-time dates in the log, and a CSV export that no longer breaks on `#` or commas | test (`calendarMonth.test.ts`); [RUN] screenshots |
 | P2-9 Calendar `firstDay: 1` | Done | [CODE] |
 | P2-10 `DECISIONS.md` | **Done 2026-12-15** | — |
 

@@ -160,7 +160,7 @@ export default function VersionBadge({ mode = 'compact' }: { mode?: 'compact' | 
       {openModal && (
         <div className="admin-modal-backdrop" onClick={() => setOpenModal(false)}>
           <div
-            className="admin-modal-card"
+            className="admin-modal-card" role="dialog" aria-modal="true"
             onClick={e => e.stopPropagation()}
             style={{ padding: '1.5rem', maxWidth: '440px', width: '100%' }}
           >
@@ -236,7 +236,7 @@ export default function VersionBadge({ mode = 'compact' }: { mode?: 'compact' | 
                 padding: '8px',
                 borderRadius: '8px',
                 background: 'var(--acc)',
-                color: '#fff',
+                color: 'var(--on-acc)',
                 border: 'none',
                 fontWeight: 600,
                 cursor: 'pointer',

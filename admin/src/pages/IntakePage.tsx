@@ -380,7 +380,7 @@ export default function IntakePage() {
                   <Calendar style={{ width: '16px', height: '16px' }} />
                   Initial Consultation Scheduled
                 </span>
-                <span style={{ fontSize: '11px', fontWeight: 600, background: 'var(--acc)', color: '#fff', padding: '2px 8px', borderRadius: '4px' }}>
+                <span style={{ fontSize: '11px', fontWeight: 600, background: 'var(--acc)', color: 'var(--on-acc)', padding: '2px 8px', borderRadius: '4px' }}>
                   CONFIRMED · ZERO FEE
                 </span>
               </div>
@@ -466,7 +466,7 @@ export default function IntakePage() {
                 padding: '9px 18px',
                 borderRadius: '8px',
                 background: 'var(--acc)',
-                color: '#ffffff',
+                color: 'var(--on-acc)',
                 border: 'none',
                 fontWeight: 600,
                 fontSize: '13.5px',
@@ -734,8 +734,8 @@ export default function IntakePage() {
                 }}>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                     <div>
-                      <label className="admin-label">Date</label>
-                      <input
+                      <label className="admin-label" htmlFor="f-intake-date">Date</label>
+                      <input id="f-intake-date"
                         type="date"
                         required={scheduleSession}
                         value={sessionDate}
@@ -744,8 +744,8 @@ export default function IntakePage() {
                       />
                     </div>
                     <div>
-                      <label className="admin-label">Time</label>
-                      <input
+                      <label className="admin-label" htmlFor="f-intake-time">Time</label>
+                      <input id="f-intake-time"
                         type="time"
                         required={scheduleSession}
                         value={sessionTime}
@@ -756,8 +756,8 @@ export default function IntakePage() {
                   </div>
 
                   <div>
-                    <label className="admin-label">Duration</label>
-                    <select
+                    <label className="admin-label" htmlFor="f-intake-duration">Duration</label>
+                    <select id="f-intake-duration"
                       value={durationMin}
                       onChange={e => setDurationMin(Number(e.target.value))}
                       className="admin-select"
@@ -839,7 +839,7 @@ export default function IntakePage() {
                   borderRadius: '8px',
                   border: 'none',
                   background: 'var(--acc)',
-                  color: '#ffffff',
+                  color: 'var(--on-acc)',
                   fontSize: '13.5px',
                   fontWeight: 600,
                   cursor: loading ? 'not-allowed' : 'pointer',

@@ -312,7 +312,7 @@ export default function ClientsPage() {
   const getAuthBadge = (c: Client) => {
     if (c.googleId) {
       return (
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '2px 7px', borderRadius: '4px', fontSize: '11px', fontWeight: 600 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', background: 'var(--info-bg)', color: 'var(--info)', border: '1px solid color-mix(in srgb, var(--info) 40%, transparent)', padding: '2px 7px', borderRadius: '4px', fontSize: '11px', fontWeight: 600 }}>
           <Globe className="w-3 h-3" /> Google
         </span>
       );
@@ -369,7 +369,7 @@ export default function ClientsPage() {
             to="/intake"
             style={{
               background: 'var(--acc)',
-              color: '#fff',
+              color: 'var(--on-acc)',
               border: 'none',
               padding: '9px 16px',
               borderRadius: '8px',
@@ -407,7 +407,7 @@ export default function ClientsPage() {
 
       {/* KPI Stats Overview Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '1.25rem' }}>
-        <div
+        <button type="button" className="reset-button" aria-pressed={filterTab === 'all'}
           onClick={() => setFilterTab('all')}
           style={{
             background: filterTab === 'all' ? 'var(--card)' : 'var(--off)',
@@ -421,13 +421,13 @@ export default function ClientsPage() {
           <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--mut)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Total Registered</div>
           <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--ink)', marginTop: '4px' }}>{clients.length}</div>
           <div style={{ fontSize: '11px', color: 'var(--mut)', marginTop: '2px' }}>All users & intake records</div>
-        </div>
+        </button>
 
-        <div
+        <button type="button" className="reset-button" aria-pressed={filterTab === 'pending'}
           onClick={() => setFilterTab('pending')}
           style={{
-            background: filterTab === 'pending' ? '#fffbeb' : (pendingCount > 0 ? '#fffdf7' : 'var(--off)'),
-            border: `2px solid ${filterTab === 'pending' ? '#d97706' : (pendingCount > 0 ? '#fde68a' : 'var(--line)')}`,
+            background: filterTab === 'pending' ? 'var(--warning-bg)' : (pendingCount > 0 ? 'var(--warning-bg)' : 'var(--off)'),
+            border: `2px solid ${filterTab === 'pending' ? 'var(--warning)' : (pendingCount > 0 ? 'color-mix(in srgb, var(--warning) 40%, transparent)' : 'var(--line)')}`,
             padding: '12px 16px',
             borderRadius: '10px',
             cursor: 'pointer',
@@ -435,16 +435,16 @@ export default function ClientsPage() {
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '11px', fontWeight: 700, color: '#b45309', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Pending Approvals</span>
+            <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--warning)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Pending Approvals</span>
             {pendingCount > 0 && (
-              <span style={{ background: '#d97706', color: '#fff', fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '999px' }}>Action Req.</span>
+              <span style={{ background: '#b45309', color: '#fff', fontSize: '11px', fontWeight: 700, padding: '1px 6px', borderRadius: '999px' }}>Action Req.</span>
             )}
           </div>
-          <div style={{ fontSize: '24px', fontWeight: 700, color: '#b45309', marginTop: '4px' }}>{pendingCount}</div>
-          <div style={{ fontSize: '11px', color: '#92400e', marginTop: '2px' }}>{pendingCount === 1 ? '1 registration awaiting review' : `${pendingCount} registrations awaiting review`}</div>
-        </div>
+          <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--warning)', marginTop: '4px' }}>{pendingCount}</div>
+          <div style={{ fontSize: '11px', color: 'var(--warning)', marginTop: '2px' }}>{pendingCount === 1 ? '1 registration awaiting review' : `${pendingCount} registrations awaiting review`}</div>
+        </button>
 
-        <div
+        <button type="button" className="reset-button" aria-pressed={filterTab === 'patients'}
           onClick={() => setFilterTab('patients')}
           style={{
             background: filterTab === 'patients' ? 'var(--card)' : 'var(--off)',
@@ -458,9 +458,9 @@ export default function ClientsPage() {
           <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--mut)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Portal Patients</div>
           <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--ink)', marginTop: '4px' }}>{portalPatientsCount}</div>
           <div style={{ fontSize: '11px', color: 'var(--mut)', marginTop: '2px' }}>With password or Google login</div>
-        </div>
+        </button>
 
-        <div
+        <button type="button" className="reset-button" aria-pressed={filterTab === 'verified'}
           onClick={() => setFilterTab('verified')}
           style={{
             background: filterTab === 'verified' ? 'var(--card)' : 'var(--off)',
@@ -474,7 +474,7 @@ export default function ClientsPage() {
           <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--mut)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Verified Clients</div>
           <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--ink)', marginTop: '4px' }}>{verifiedCount}</div>
           <div style={{ fontSize: '11px', color: 'var(--mut)', marginTop: '2px' }}>With private weekly booking links</div>
-        </div>
+        </button>
       </div>
 
       {/* Segmented Filter Pills */}
@@ -483,7 +483,7 @@ export default function ClientsPage() {
           onClick={() => setFilterTab('all')}
           style={{
             background: filterTab === 'all' ? 'var(--acc)' : 'var(--card)',
-            color: filterTab === 'all' ? '#fff' : 'var(--ink)',
+            color: filterTab === 'all' ? 'var(--on-acc)' : 'var(--ink)',
             border: '1px solid var(--line)',
             padding: '6px 14px',
             borderRadius: '20px',
@@ -501,9 +501,9 @@ export default function ClientsPage() {
         <button
           onClick={() => setFilterTab('pending')}
           style={{
-            background: filterTab === 'pending' ? '#d97706' : (pendingCount > 0 ? '#fffbeb' : 'var(--card)'),
-            color: filterTab === 'pending' ? '#fff' : (pendingCount > 0 ? '#b45309' : 'var(--ink)'),
-            border: `1px solid ${pendingCount > 0 ? '#fed7aa' : 'var(--line)'}`,
+            background: filterTab === 'pending' ? '#b45309' : (pendingCount > 0 ? 'var(--warning-bg)' : 'var(--card)'),
+            color: filterTab === 'pending' ? '#fff' : (pendingCount > 0 ? 'var(--warning)' : 'var(--ink)'),
+            border: `1px solid ${pendingCount > 0 ? 'color-mix(in srgb, var(--warning) 40%, transparent)' : 'var(--line)'}`,
             padding: '6px 14px',
             borderRadius: '20px',
             fontSize: '12.5px',
@@ -521,7 +521,7 @@ export default function ClientsPage() {
           onClick={() => setFilterTab('patients')}
           style={{
             background: filterTab === 'patients' ? 'var(--acc)' : 'var(--card)',
-            color: filterTab === 'patients' ? '#fff' : 'var(--ink)',
+            color: filterTab === 'patients' ? 'var(--on-acc)' : 'var(--ink)',
             border: '1px solid var(--line)',
             padding: '6px 14px',
             borderRadius: '20px',
@@ -540,7 +540,7 @@ export default function ClientsPage() {
           onClick={() => setFilterTab('verified')}
           style={{
             background: filterTab === 'verified' ? 'var(--acc)' : 'var(--card)',
-            color: filterTab === 'verified' ? '#fff' : 'var(--ink)',
+            color: filterTab === 'verified' ? 'var(--on-acc)' : 'var(--ink)',
             border: '1px solid var(--line)',
             padding: '6px 14px',
             borderRadius: '20px',
@@ -597,6 +597,8 @@ export default function ClientsPage() {
                 <tr 
                   key={c.id} 
                   style={{ borderBottom: '1px solid var(--line)', fontSize: '14px', cursor: 'pointer' }}
+                  tabIndex={0}
+                  onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openClientDetail(c); } }}
                   onClick={() => openClientDetail(c)}
                 >
                   <td style={{ padding: '14px 16px', fontWeight: 700, color: 'var(--acc)', fontFamily: 'monospace' }}>
@@ -623,15 +625,15 @@ export default function ClientsPage() {
                   </td>
                   <td style={{ padding: '14px 16px' }}>
                     {c.approvalStatus === 'pending' ? (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#b45309', background: '#fffbeb', border: '1px solid #fed7aa', padding: '3px 10px', borderRadius: '9999px', fontSize: '11px', fontWeight: 700 }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--warning)', background: 'var(--warning-bg)', border: '1px solid color-mix(in srgb, var(--warning) 40%, transparent)', padding: '3px 10px', borderRadius: '9999px', fontSize: '11px', fontWeight: 700 }}>
                         <AlertCircle className="w-3 h-3" /> Pending Approval
                       </span>
                     ) : c.approvalStatus === 'rejected' ? (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#dc2626', background: '#fef2f2', border: '1px solid #fecaca', padding: '3px 10px', borderRadius: '9999px', fontSize: '11px', fontWeight: 700 }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--danger)', background: 'var(--danger-bg)', border: '1px solid color-mix(in srgb, var(--danger) 40%, transparent)', padding: '3px 10px', borderRadius: '9999px', fontSize: '11px', fontWeight: 700 }}>
                         <UserX className="w-3 h-3" /> Declined
                       </span>
                     ) : c.isVerified ? (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#165b38', background: '#e3f7ed', padding: '3px 10px', borderRadius: '9999px', fontSize: '12px', fontWeight: 600 }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--success)', background: 'var(--success-bg)', padding: '3px 10px', borderRadius: '9999px', fontSize: '12px', fontWeight: 600 }}>
                         <ShieldCheck className="w-3.5 h-3.5" /> Verified
                       </span>
                     ) : (
@@ -654,7 +656,7 @@ export default function ClientsPage() {
                           </button>
                           <button
                             onClick={() => rejectPatient(c.id)}
-                            style={{ background: '#fff', border: '1px solid #f87171', color: '#dc2626', padding: '5px 8px', borderRadius: '6px', fontSize: '11.5px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '3px' }}
+                            style={{ background: 'var(--card)', border: '1px solid #f87171', color: 'var(--danger)', padding: '5px 8px', borderRadius: '6px', fontSize: '11.5px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '3px' }}
                             title="Decline patient registration"
                           >
                             <UserX className="w-3.5 h-3.5" /> Decline
@@ -672,7 +674,7 @@ export default function ClientsPage() {
                         onClick={() => toggleVerified(c.id, c.isVerified)}
                         style={{
                           background: c.isVerified ? 'var(--off)' : 'var(--acc)',
-                          color: c.isVerified ? 'var(--ink)' : '#fff',
+                          color: c.isVerified ? 'var(--ink)' : 'var(--on-acc)',
                           border: '1px solid var(--line)',
                           padding: '6px 10px',
                           borderRadius: '6px',
@@ -695,7 +697,7 @@ export default function ClientsPage() {
       {/* DETAIL DRAWER / MODAL */}
       {selectedClient && (
         <div className="admin-modal-backdrop">
-          <div className="admin-modal-card" style={{ padding: '2rem', maxWidth: '640px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div className="admin-modal-card" role="dialog" aria-modal="true" style={{ padding: '2rem', maxWidth: '640px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }}>
             {/* Header */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1.25rem' }}>
               <div>
@@ -705,20 +707,20 @@ export default function ClientsPage() {
                   </span>
                   {getAuthBadge(selectedClient)}
                   {selectedClient.approvalStatus === 'pending' ? (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', background: '#fffbeb', color: '#b45309', border: '1px solid #fed7aa', padding: '2px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 700 }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', background: 'var(--warning-bg)', color: 'var(--warning)', border: '1px solid color-mix(in srgb, var(--warning) 40%, transparent)', padding: '2px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 700 }}>
                       <AlertCircle className="w-3 h-3" /> Awaiting Approval
                     </span>
                   ) : selectedClient.approvalStatus === 'rejected' ? (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', padding: '2px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 700 }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', background: 'var(--danger-bg)', color: 'var(--danger)', border: '1px solid color-mix(in srgb, var(--danger) 40%, transparent)', padding: '2px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 700 }}>
                       <UserX className="w-3 h-3" /> Declined
                     </span>
                   ) : (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '2px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 600 }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', background: 'var(--success-bg)', color: '#047857', border: '1px solid color-mix(in srgb, var(--success) 40%, transparent)', padding: '2px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 600 }}>
                       <Check className="w-3 h-3" /> Approved
                     </span>
                   )}
                   {selectedClient.isVerified && (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#165b38', background: '#e3f7ed', padding: '2px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 600 }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--success)', background: 'var(--success-bg)', padding: '2px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 600 }}>
                       <ShieldCheck className="w-3.5 h-3.5" /> Verified Weekly Client
                     </span>
                   )}
@@ -732,10 +734,10 @@ export default function ClientsPage() {
 
             {/* Pending Registration Action Alert */}
             {selectedClient.approvalStatus === 'pending' && (
-              <div style={{ background: '#fffbeb', border: '1px solid #fed7aa', borderRadius: '8px', padding: '14px', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+              <div style={{ background: 'var(--warning-bg)', border: '1px solid color-mix(in srgb, var(--warning) 40%, transparent)', borderRadius: '8px', padding: '14px', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
                 <div>
-                  <strong style={{ fontSize: '13px', color: '#92400e', display: 'block' }}>Pending Registration Review</strong>
-                  <span style={{ fontSize: '12px', color: '#b45309' }}>This patient has created an account and requested portal access. Approving sends a welcome email.</span>
+                  <strong style={{ fontSize: '13px', color: 'var(--warning)', display: 'block' }}>Pending Registration Review</strong>
+                  <span style={{ fontSize: '12px', color: 'var(--warning)' }}>This patient has created an account and requested portal access. Approving sends a welcome email.</span>
                 </div>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <button
@@ -747,7 +749,7 @@ export default function ClientsPage() {
                   </button>
                   <button
                     onClick={() => rejectPatient(selectedClient.id)}
-                    style={{ background: '#fff', border: '1px solid #f87171', color: '#dc2626', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                    style={{ background: 'var(--card)', border: '1px solid #f87171', color: 'var(--danger)', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
                   >
                     <UserX className="w-3.5 h-3.5" /> Decline
                   </button>
@@ -757,10 +759,10 @@ export default function ClientsPage() {
 
             {/* Declined Alert */}
             {selectedClient.approvalStatus === 'rejected' && (
-              <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', padding: '12px 14px', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+              <div style={{ background: 'var(--danger-bg)', border: '1px solid color-mix(in srgb, var(--danger) 40%, transparent)', borderRadius: '8px', padding: '12px 14px', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
                 <div>
-                  <strong style={{ fontSize: '13px', color: '#991b1b', display: 'block' }}>Patient Registration Declined</strong>
-                  <span style={{ fontSize: '12px', color: '#b91c1c' }}>This account is currently blocked from signing into the patient portal.</span>
+                  <strong style={{ fontSize: '13px', color: 'var(--danger)', display: 'block' }}>Patient Registration Declined</strong>
+                  <span style={{ fontSize: '12px', color: 'var(--danger)' }}>This account is currently blocked from signing into the patient portal.</span>
                 </div>
                 <button
                   onClick={() => approvePatient(selectedClient.id)}
@@ -803,7 +805,7 @@ export default function ClientsPage() {
                   padding: '6px 12px',
                   borderRadius: '6px',
                   textDecoration: 'none',
-                  color: '#165b38',
+                  color: 'var(--success)',
                   fontSize: '13px',
                   fontWeight: 600,
                   display: 'flex',
@@ -845,7 +847,7 @@ export default function ClientsPage() {
                     onClick={() => copyPrivateLink(selectedClient.bookingToken)}
                     style={{
                       background: 'var(--acc)',
-                      color: '#fff',
+                      color: 'var(--on-acc)',
                       border: 'none',
                       padding: '4px 10px',
                       borderRadius: '4px',
@@ -898,7 +900,7 @@ export default function ClientsPage() {
                   disabled={noteSaving}
                   style={{
                     background: 'var(--acc)',
-                    color: '#fff',
+                    color: 'var(--on-acc)',
                     border: 'none',
                     padding: '6px 14px',
                     borderRadius: '6px',
@@ -972,7 +974,7 @@ export default function ClientsPage() {
                             })}
                             style={{
                               background: 'var(--acc)',
-                              color: '#fff',
+                              color: 'var(--on-acc)',
                               border: 'none',
                               padding: '4px 10px',
                               borderRadius: '4px',
@@ -984,7 +986,7 @@ export default function ClientsPage() {
                             Review & Decide
                           </button>
                         ) : (
-                          <span style={{ fontSize: '11px', color: '#165b38', fontWeight: 600 }}>Approved</span>
+                          <span style={{ fontSize: '11px', color: 'var(--success)', fontWeight: 600 }}>Approved</span>
                         )}
                       </div>
                     </div>
@@ -1018,9 +1020,9 @@ export default function ClientsPage() {
                   type="button"
                   onClick={handleDeleteClient}
                   style={{
-                    background: '#fff',
-                    border: '1px solid #fecaca',
-                    color: '#dc2626',
+                    background: 'var(--card)',
+                    border: '1px solid color-mix(in srgb, var(--danger) 40%, transparent)',
+                    color: 'var(--danger)',
                     padding: '8px 12px',
                     borderRadius: '6px',
                     fontSize: '12px',
@@ -1050,7 +1052,7 @@ export default function ClientsPage() {
       {/* ADD CLIENT MODAL */}
       {addModalOpen && (
         <div className="admin-modal-backdrop">
-          <div className="admin-modal-card" style={{ padding: '2rem', maxWidth: '480px', width: '100%' }}>
+          <div className="admin-modal-card" role="dialog" aria-modal="true" style={{ padding: '2rem', maxWidth: '480px', width: '100%' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
               <h3 style={{ margin: 0, fontSize: '18px', color: 'var(--ink)' }}>Add New Client</h3>
               <button onClick={() => setAddModalOpen(false)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--mut)' }}>
@@ -1060,8 +1062,8 @@ export default function ClientsPage() {
 
             <form onSubmit={handleCreateClient}>
               <div className="admin-form-group">
-                <label className="admin-label">Preferred Display Name *</label>
-                <input
+                <label className="admin-label" htmlFor="f-clients-preferred-display-name">Preferred Display Name *</label>
+                <input id="f-clients-preferred-display-name"
                   type="text"
                   required
                   placeholder="e.g. Hana Girma"
@@ -1072,8 +1074,8 @@ export default function ClientsPage() {
               </div>
 
               <div className="admin-form-group">
-                <label className="admin-label">Phone Number *</label>
-                <input
+                <label className="admin-label" htmlFor="f-clients-phone-number">Phone Number *</label>
+                <input id="f-clients-phone-number"
                   type="tel"
                   required
                   placeholder="e.g. 0911234567 or +251911234567"
@@ -1084,8 +1086,8 @@ export default function ClientsPage() {
               </div>
 
               <div className="admin-form-group">
-                <label className="admin-label">Email (Optional)</label>
-                <input
+                <label className="admin-label" htmlFor="f-clients-email-optional">Email (Optional)</label>
+                <input id="f-clients-email-optional"
                   type="email"
                   placeholder="client@example.com"
                   value={formEmail}
@@ -1095,8 +1097,8 @@ export default function ClientsPage() {
               </div>
 
               <div className="admin-form-group">
-                <label className="admin-label">Practical Admin Note</label>
-                <input
+                <label className="admin-label" htmlFor="f-clients-practical-admin-note">Practical Admin Note</label>
+                <input id="f-clients-practical-admin-note"
                   type="text"
                   placeholder="Practical note only (no clinical info)"
                   value={formNote}
@@ -1121,7 +1123,7 @@ export default function ClientsPage() {
                 <button type="button" onClick={() => setAddModalOpen(false)} style={{ padding: '8px 16px', borderRadius: '8px', border: '1px solid var(--line)', background: 'var(--card)', color: 'var(--ink)', cursor: 'pointer' }}>
                   Cancel
                 </button>
-                <button type="submit" disabled={saving} style={{ padding: '8px 18px', borderRadius: '8px', border: 'none', background: 'var(--acc)', color: '#fff', fontWeight: 600, cursor: 'pointer' }}>
+                <button type="submit" disabled={saving} style={{ padding: '8px 18px', borderRadius: '8px', border: 'none', background: 'var(--acc)', color: 'var(--on-acc)', fontWeight: 600, cursor: 'pointer' }}>
                   {saving ? 'Saving...' : 'Add Client'}
                 </button>
               </div>

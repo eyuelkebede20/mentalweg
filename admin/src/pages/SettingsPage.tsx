@@ -443,7 +443,7 @@ export default function SettingsPage() {
           onClick={() => setActiveTab('profile')}
           style={{
             background: activeTab === 'profile' ? 'var(--acc)' : 'var(--card)',
-            color: activeTab === 'profile' ? '#fff' : 'var(--ink)',
+            color: activeTab === 'profile' ? 'var(--on-acc)' : 'var(--ink)',
             border: '1px solid var(--line)',
             padding: '8px 16px',
             borderRadius: '20px',
@@ -461,7 +461,7 @@ export default function SettingsPage() {
           onClick={() => setActiveTab('shift')}
           style={{
             background: activeTab === 'shift' ? 'var(--acc)' : 'var(--card)',
-            color: activeTab === 'shift' ? '#fff' : 'var(--ink)',
+            color: activeTab === 'shift' ? 'var(--on-acc)' : 'var(--ink)',
             border: '1px solid var(--line)',
             padding: '8px 16px',
             borderRadius: '20px',
@@ -479,7 +479,7 @@ export default function SettingsPage() {
           onClick={() => setActiveTab('policies')}
           style={{
             background: activeTab === 'policies' ? 'var(--acc)' : 'var(--card)',
-            color: activeTab === 'policies' ? '#fff' : 'var(--ink)',
+            color: activeTab === 'policies' ? 'var(--on-acc)' : 'var(--ink)',
             border: '1px solid var(--line)',
             padding: '8px 16px',
             borderRadius: '20px',
@@ -497,7 +497,7 @@ export default function SettingsPage() {
           onClick={() => setActiveTab('posters')}
           style={{
             background: activeTab === 'posters' ? 'var(--acc)' : 'var(--card)',
-            color: activeTab === 'posters' ? '#fff' : 'var(--ink)',
+            color: activeTab === 'posters' ? 'var(--on-acc)' : 'var(--ink)',
             border: '1px solid var(--line)',
             padding: '8px 16px',
             borderRadius: '20px',
@@ -515,7 +515,7 @@ export default function SettingsPage() {
           onClick={() => setActiveTab('payments')}
           style={{
             background: activeTab === 'payments' ? 'var(--acc)' : 'var(--card)',
-            color: activeTab === 'payments' ? '#fff' : 'var(--ink)',
+            color: activeTab === 'payments' ? 'var(--on-acc)' : 'var(--ink)',
             border: '1px solid var(--line)',
             padding: '8px 16px',
             borderRadius: '20px',
@@ -533,7 +533,7 @@ export default function SettingsPage() {
           onClick={() => setActiveTab('verifier')}
           style={{
             background: activeTab === 'verifier' ? 'var(--acc)' : 'var(--card)',
-            color: activeTab === 'verifier' ? '#fff' : 'var(--ink)',
+            color: activeTab === 'verifier' ? 'var(--on-acc)' : 'var(--ink)',
             border: '1px solid var(--line)',
             padding: '8px 16px',
             borderRadius: '20px',
@@ -551,7 +551,7 @@ export default function SettingsPage() {
           onClick={() => setActiveTab('holidays')}
           style={{
             background: activeTab === 'holidays' ? 'var(--acc)' : 'var(--card)',
-            color: activeTab === 'holidays' ? '#fff' : 'var(--ink)',
+            color: activeTab === 'holidays' ? 'var(--on-acc)' : 'var(--ink)',
             border: '1px solid var(--line)',
             padding: '8px 16px',
             borderRadius: '20px',
@@ -569,7 +569,7 @@ export default function SettingsPage() {
           onClick={() => setActiveTab('system')}
           style={{
             background: activeTab === 'system' ? 'var(--acc)' : 'var(--card)',
-            color: activeTab === 'system' ? '#fff' : 'var(--ink)',
+            color: activeTab === 'system' ? 'var(--on-acc)' : 'var(--ink)',
             border: '1px solid var(--line)',
             padding: '8px 16px',
             borderRadius: '20px',
@@ -643,7 +643,7 @@ export default function SettingsPage() {
                         {p.name}
                       </span>
                     </div>
-                    <span style={{ fontSize: '10px', color: 'var(--mut)', lineHeight: 1.2 }}>
+                    <span style={{ fontSize: '11px', color: 'var(--mut)', lineHeight: 1.2 }}>
                       {p.hex}
                     </span>
                   </button>
@@ -676,7 +676,7 @@ export default function SettingsPage() {
                 <span style={{ fontSize: '11px', color: 'var(--mut)', fontWeight: 600 }}>LIVE PREVIEW:</span>
                 <button
                   type="button"
-                  style={{ background: 'var(--acc)', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600 }}
+                  style={{ background: 'var(--acc)', color: 'var(--on-acc)', border: 'none', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600 }}
                 >
                   Action
                 </button>
@@ -699,8 +699,8 @@ export default function SettingsPage() {
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px', marginBottom: '1.5rem' }}>
             <div className="admin-form-group">
-              <label className="admin-label">Practice Name</label>
-              <input
+              <label className="admin-label" htmlFor="f-settings-practice-name">Practice Name</label>
+              <input id="f-settings-practice-name"
                 type="text"
                 value={practiceName}
                 onChange={e => setPracticeName(e.target.value)}
@@ -809,8 +809,8 @@ export default function SettingsPage() {
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '20px', marginBottom: '1.5rem' }}>
             <div className="admin-form-group">
-              <label className="admin-label">Lead Practitioner Name</label>
-              <input
+              <label className="admin-label" htmlFor="f-settings-lead-practitioner-name">Lead Practitioner Name</label>
+              <input id="f-settings-lead-practitioner-name"
                 type="text"
                 value={practitionerName}
                 onChange={e => setPractitionerName(e.target.value)}
@@ -818,8 +818,8 @@ export default function SettingsPage() {
               />
             </div>
             <div className="admin-form-group">
-              <label className="admin-label">Credentials / Title</label>
-              <input
+              <label className="admin-label" htmlFor="f-settings-credentials-title">Credentials / Title</label>
+              <input id="f-settings-credentials-title"
                 type="text"
                 value={practitionerCredentials}
                 onChange={e => setPractitionerCredentials(e.target.value)}
@@ -862,8 +862,8 @@ export default function SettingsPage() {
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px', marginBottom: '1.5rem' }}>
             <div className="admin-form-group">
-              <label className="admin-label">Public Contact Phone (Optional)</label>
-              <input
+              <label className="admin-label" htmlFor="f-settings-public-contact-phone-optional">Public Contact Phone (Optional)</label>
+              <input id="f-settings-public-contact-phone-optional"
                 type="text"
                 placeholder="+251..."
                 value={contactPhone}
@@ -872,8 +872,8 @@ export default function SettingsPage() {
               />
             </div>
             <div className="admin-form-group">
-              <label className="admin-label">Public Contact Email (Optional)</label>
-              <input
+              <label className="admin-label" htmlFor="f-settings-public-contact-email-optional">Public Contact Email (Optional)</label>
+              <input id="f-settings-public-contact-email-optional"
                 type="email"
                 placeholder="contact@yerasweg.et"
                 value={contactEmail}
@@ -882,8 +882,8 @@ export default function SettingsPage() {
               />
             </div>
             <div className="admin-form-group">
-              <label className="admin-label">Google Maps Link (Optional)</label>
-              <input
+              <label className="admin-label" htmlFor="f-settings-google-maps-link-optional">Google Maps Link (Optional)</label>
+              <input id="f-settings-google-maps-link-optional"
                 type="url"
                 placeholder="https://maps.google.com/..."
                 value={googleMapsUrl}
@@ -894,8 +894,8 @@ export default function SettingsPage() {
           </div>
 
           <div className="admin-form-group" style={{ marginBottom: '1.5rem' }}>
-            <label className="admin-label">Practitioner Quotation (Featured on Landing Page)</label>
-            <textarea
+            <label className="admin-label" htmlFor="f-settings-practitioner-quotation-featured-on-landi">Practitioner Quotation (Featured on Landing Page)</label>
+            <textarea id="f-settings-practitioner-quotation-featured-on-landi"
               rows={3}
               value={quote}
               onChange={e => setQuote(e.target.value)}
@@ -905,8 +905,8 @@ export default function SettingsPage() {
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px', marginBottom: '1.5rem' }}>
             <div className="admin-form-group">
-              <label className="admin-label">Quote Author / Clinical Title</label>
-              <input
+              <label className="admin-label" htmlFor="f-settings-quote-author-clinical-title">Quote Author / Clinical Title</label>
+              <input id="f-settings-quote-author-clinical-title"
                 type="text"
                 value={quoteAuthor}
                 onChange={e => setQuoteAuthor(e.target.value)}
@@ -914,8 +914,8 @@ export default function SettingsPage() {
               />
             </div>
             <div className="admin-form-group">
-              <label className="admin-label">Location Directions</label>
-              <input
+              <label className="admin-label" htmlFor="f-settings-location-directions">Location Directions</label>
+              <input id="f-settings-location-directions"
                 type="text"
                 value={locationText}
                 onChange={e => setLocationText(e.target.value)}
@@ -925,8 +925,8 @@ export default function SettingsPage() {
           </div>
 
           <div className="admin-form-group" style={{ marginBottom: '1rem' }}>
-            <label className="admin-label">Bio / Clinical Philosophy</label>
-            <textarea
+            <label className="admin-label" htmlFor="f-settings-bio-clinical-philosophy">Bio / Clinical Philosophy</label>
+            <textarea id="f-settings-bio-clinical-philosophy"
               rows={3}
               value={bio}
               onChange={e => setBio(e.target.value)}
@@ -943,8 +943,8 @@ export default function SettingsPage() {
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '1.75rem', background: 'var(--off)', padding: '1.25rem', borderRadius: '10px', border: '1px solid var(--line)' }}>
             <div>
-              <label className="admin-label">Standard Shift Start</label>
-              <input
+              <label className="admin-label" htmlFor="f-settings-standard-shift-start">Standard Shift Start</label>
+              <input id="f-settings-standard-shift-start"
                 type="time"
                 value={shiftStart}
                 onChange={e => setShiftStart(e.target.value)}
@@ -954,8 +954,8 @@ export default function SettingsPage() {
             </div>
 
             <div>
-              <label className="admin-label">Standard Shift End</label>
-              <input
+              <label className="admin-label" htmlFor="f-settings-standard-shift-end">Standard Shift End</label>
+              <input id="f-settings-standard-shift-end"
                 type="time"
                 value={shiftEnd}
                 onChange={e => setShiftEnd(e.target.value)}
@@ -965,8 +965,8 @@ export default function SettingsPage() {
             </div>
 
             <div>
-              <label className="admin-label">Session Duration (Minutes)</label>
-              <input
+              <label className="admin-label" htmlFor="f-settings-session-duration-minutes">Session Duration (Minutes)</label>
+              <input id="f-settings-session-duration-minutes"
                 type="number"
                 min={15}
                 max={180}
@@ -979,8 +979,8 @@ export default function SettingsPage() {
             </div>
 
             <div>
-              <label className="admin-label">Session Rate (ETB)</label>
-              <input
+              <label className="admin-label" htmlFor="f-settings-session-rate-etb">Session Rate (ETB)</label>
+              <input id="f-settings-session-rate-etb"
                 type="number"
                 value={hourlyRateEtb}
                 onChange={e => setHourlyRateEtb(Number(e.target.value))}
@@ -989,8 +989,8 @@ export default function SettingsPage() {
             </div>
 
             <div>
-              <label className="admin-label">Scheduling Fee (%)</label>
-              <input
+              <label className="admin-label" htmlFor="f-settings-scheduling-fee">Scheduling Fee (%)</label>
+              <input id="f-settings-scheduling-fee"
                 type="number"
                 value={schedulingFeePercent}
                 onChange={e => setSchedulingFeePercent(Number(e.target.value))}
@@ -1111,7 +1111,7 @@ export default function SettingsPage() {
                     onClick={() => setRescheduleLeadTimeDays(preset.days)}
                     style={{
                       background: rescheduleLeadTimeDays === preset.days ? 'var(--acc)' : 'var(--card)',
-                      color: rescheduleLeadTimeDays === preset.days ? '#fff' : 'var(--ink)',
+                      color: rescheduleLeadTimeDays === preset.days ? 'var(--on-acc)' : 'var(--ink)',
                       border: '1px solid var(--line)',
                       padding: '4px 10px',
                       borderRadius: '6px',
@@ -1160,7 +1160,7 @@ export default function SettingsPage() {
                     onClick={() => setRescheduleWindowWeeks(preset.weeks)}
                     style={{
                       background: rescheduleWindowWeeks === preset.weeks ? 'var(--acc)' : 'var(--card)',
-                      color: rescheduleWindowWeeks === preset.weeks ? '#fff' : 'var(--ink)',
+                      color: rescheduleWindowWeeks === preset.weeks ? 'var(--on-acc)' : 'var(--ink)',
                       border: '1px solid var(--line)',
                       padding: '4px 10px',
                       borderRadius: '6px',
@@ -1211,10 +1211,10 @@ export default function SettingsPage() {
 
           {/* Policy Text & Client Banner Preview */}
           <div style={{ marginBottom: '1.5rem' }}>
-            <label className="admin-label">
+            <label className="admin-label" htmlFor="f-settings-policy-message-displayed-to-clients-show">
               Policy Message Displayed to Clients (Shown when within cutoff or upon lock)
             </label>
-            <textarea
+            <textarea id="f-settings-policy-message-displayed-to-clients-show"
               rows={2}
               value={cancellationPolicyText}
               onChange={e => setCancellationPolicyText(e.target.value)}
@@ -1227,8 +1227,8 @@ export default function SettingsPage() {
               <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--mut)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '8px' }}>
                 Client Portal Preview (When inside {rescheduleLeadTimeDays}-day lock threshold)
               </span>
-              <div style={{ background: '#fff5f5', border: '1px solid #fed7d7', borderRadius: '8px', padding: '12px', display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
-                <Lock className="w-5 h-5" style={{ color: '#c53030', flexShrink: 0, marginTop: '2px' }} />
+              <div style={{ background: 'var(--danger-bg)', border: '1px solid #fed7d7', borderRadius: '8px', padding: '12px', display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+                <Lock className="w-5 h-5" style={{ color: 'var(--danger)', flexShrink: 0, marginTop: '2px' }} />
                 <div>
                   <strong style={{ fontSize: '13px', color: '#9b2c2c', display: 'block' }}>
                     Rescheduling & Cancellation Inactive
@@ -1257,7 +1257,7 @@ export default function SettingsPage() {
               onClick={() => setNewPosterModal(true)}
               style={{
                 background: 'var(--acc)',
-                color: '#fff',
+                color: 'var(--on-acc)',
                 border: 'none',
                 padding: '8px 16px',
                 borderRadius: '8px',
@@ -1283,7 +1283,7 @@ export default function SettingsPage() {
                     </span>
                     <button
                       onClick={() => handleDeletePoster(p.id)}
-                      style={{ background: 'transparent', border: 'none', color: '#c53030', cursor: 'pointer', padding: 0 }}
+                      style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: 0 }}
                       title="Delete poster"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -1299,12 +1299,12 @@ export default function SettingsPage() {
           {/* New Poster Modal */}
           {newPosterModal && (
             <div className="admin-modal-backdrop">
-              <div className="admin-modal-card" style={{ padding: '2rem', maxWidth: '520px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }}>
+              <div className="admin-modal-card" role="dialog" aria-modal="true" style={{ padding: '2rem', maxWidth: '520px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }}>
                 <h3 style={{ margin: '0 0 1rem', color: 'var(--ink)' }}>Add New Training Poster</h3>
                 <form onSubmit={handleAddPoster}>
                   <div className="admin-form-group">
-                    <label className="admin-label">Title</label>
-                    <input
+                    <label className="admin-label" htmlFor="f-settings-title">Title</label>
+                    <input id="f-settings-title"
                       type="text"
                       required
                       value={posterForm.title}
@@ -1315,8 +1315,8 @@ export default function SettingsPage() {
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '1rem' }}>
                     <div>
-                      <label className="admin-label">Date / Period</label>
-                      <input
+                      <label className="admin-label" htmlFor="f-settings-date-period">Date / Period</label>
+                      <input id="f-settings-date-period"
                         type="text"
                         placeholder="e.g. Nov 2026"
                         required
@@ -1326,8 +1326,8 @@ export default function SettingsPage() {
                       />
                     </div>
                     <div>
-                      <label className="admin-label">Category</label>
-                      <select
+                      <label className="admin-label" htmlFor="f-settings-category">Category</label>
+                      <select id="f-settings-category"
                         value={posterForm.category}
                         onChange={e => setPosterForm({ ...posterForm, category: e.target.value as any })}
                         className="admin-select"
@@ -1373,8 +1373,8 @@ export default function SettingsPage() {
                   </div>
 
                   <div className="admin-form-group" style={{ marginBottom: '1.5rem' }}>
-                    <label className="admin-label">Workshop Description</label>
-                    <textarea
+                    <label className="admin-label" htmlFor="f-settings-workshop-description">Workshop Description</label>
+                    <textarea id="f-settings-workshop-description"
                       rows={3}
                       value={posterForm.description}
                       onChange={e => setPosterForm({ ...posterForm, description: e.target.value })}
@@ -1386,7 +1386,7 @@ export default function SettingsPage() {
                     <button type="button" onClick={() => setNewPosterModal(false)} style={{ padding: '8px 16px', borderRadius: '8px', border: '1px solid var(--line)', background: 'var(--card)', color: 'var(--ink)', cursor: 'pointer' }}>
                       Cancel
                     </button>
-                    <button type="submit" style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: 'var(--acc)', color: '#fff', fontWeight: 600, cursor: 'pointer' }}>
+                    <button type="submit" style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: 'var(--acc)', color: 'var(--on-acc)', fontWeight: 600, cursor: 'pointer' }}>
                       Add Poster
                     </button>
                   </div>
@@ -1427,7 +1427,7 @@ export default function SettingsPage() {
               <button
                 onClick={handleSave}
                 disabled={saving}
-                style={{ background: 'var(--acc)', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '8px', cursor: 'pointer', fontSize: '13px', fontWeight: 600 }}
+                style={{ background: 'var(--acc)', color: 'var(--on-acc)', border: 'none', padding: '8px 16px', borderRadius: '8px', cursor: 'pointer', fontSize: '13px', fontWeight: 600 }}
               >
                 {saving ? 'Saving...' : 'Confirm & Save Accounts'}
               </button>
@@ -1495,7 +1495,7 @@ export default function SettingsPage() {
                   />
                   <button
                     onClick={() => setAccounts(accounts.filter(a => a.id !== acc.id))}
-                    style={{ background: 'transparent', border: 'none', color: '#c53030', cursor: 'pointer', padding: '4px' }}
+                    style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: '4px' }}
                     title="Remove account"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -1537,7 +1537,7 @@ export default function SettingsPage() {
               disabled={saving}
               style={{
                 background: 'var(--acc)',
-                color: '#fff',
+                color: 'var(--on-acc)',
                 border: 'none',
                 padding: '8px 18px',
                 borderRadius: '8px',
@@ -1723,7 +1723,7 @@ export default function SettingsPage() {
               disabled={holidaySaving}
               style={{
                 background: 'var(--acc)',
-                color: '#fff',
+                color: 'var(--on-acc)',
                 border: 'none',
                 padding: '9px 18px',
                 borderRadius: '8px',
@@ -1750,7 +1750,7 @@ export default function SettingsPage() {
                   </div>
                   <button
                     onClick={() => handleDeleteHoliday(h.id)}
-                    style={{ background: 'transparent', border: 'none', color: '#c53030', cursor: 'pointer', padding: '4px' }}
+                    style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: '4px' }}
                     title="Remove date"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -1782,7 +1782,7 @@ export default function SettingsPage() {
           disabled={saving}
           style={{
             background: 'var(--acc)',
-            color: '#fff',
+            color: 'var(--on-acc)',
             border: 'none',
             padding: '12px 26px',
             borderRadius: '8px',

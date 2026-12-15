@@ -14,8 +14,9 @@ import {
   postsTable,
   materialsTable
 } from '../db/schema';
-import { eq, and, ne, gte, lt, desc, isNull, sql } from 'drizzle-orm';
+import { eq, and, ne, gte, lt, desc, isNull, sql, inArray } from 'drizzle-orm';
 import { getSettings, updateSettings, normalizeVerifierBaseUrl, SettingsSchema } from '../services/settings.service';
+import { gregorianMonth, ethiopianMonth, groupByMonth } from '../utils/calendarMonth';
 import { sanitizeText, sanitizeEmail, normalizeEthiopianPhone, calculatePaymentTiming } from '../utils/sanitize';
 import { sendEmail, sendPatientApprovalEmail } from '../services/email.service';
 import { verifyReceipt } from '../services/verifier.service';
@@ -216,7 +217,10 @@ export async function adminRoutes(app: FastifyInstance) {
     )
     .all();
 
-    const allPayments = db.select().from(paymentsTable).all();
+    const sessionIds = rows.map(r => r.session.id);
+    const allPayments = sessionIds.length
+      ? db.select().from(paymentsTable).where(inArray(paymentsTable.sessionId, sessionIds)).all()
+      : [];
     const paymentsBySession = new Map<number, typeof allPayments>();
     for (const p of allPayments) {
       if (p.sessionId == null) continue;
@@ -1523,6 +1527,10 @@ export async function adminRoutes(app: FastifyInstance) {
     const startOfTodayUtc = new Date(Date.UTC(eatNow.getUTCFullYear(), eatNow.getUTCMonth(), eatNow.getUTCDate()) - eatOffsetMs);
     const sevenDaysAgo = new Date(now.getTime() - 7 * 86400000);
     const startOfMonth = new Date(Date.UTC(eatNow.getUTCFullYear(), eatNow.getUTCMonth(), 1) - eatOffsetMs);
+    const thirtyDaysAgo = new Date(startOfTodayUtc.getTime() - 29 * 86400000);
+    const currentEthMonthKey = ethiopianMonth(now).key;
+    let ethMonthCents = 0;
+    const dated: { at: Date; amountCents: number }[] = [];
 
     let totalCents = 0;
     let todayCents = 0;
@@ -1547,6 +1555,8 @@ export async function adminRoutes(app: FastifyInstance) {
       if (paidDate >= startOfTodayUtc) todayCents += amount;
       if (paidDate >= sevenDaysAgo) weekCents += amount;
       if (paidDate >= startOfMonth) monthCents += amount;
+      if (ethiopianMonth(paidDate).key === currentEthMonthKey) ethMonthCents += amount;
+      dated.push({ at: paidDate, amountCents: amount });
 
       if (!providerMap[payment.provider]) {
         providerMap[payment.provider] = { totalCents: 0, count: 0 };
@@ -1554,6 +1564,7 @@ export async function adminRoutes(app: FastifyInstance) {
       providerMap[payment.provider].totalCents += amount;
       providerMap[payment.provider].count += 1;
 
+      if (paidDate < thirtyDaysAgo) return;
       const dayKey = new Date(paidDate.getTime() + eatOffsetMs).toISOString().slice(0, 10);
       if (!dailyMap[dayKey]) {
         dailyMap[dayKey] = { amountCents: 0, count: 0 };
@@ -1567,10 +1578,15 @@ export async function adminRoutes(app: FastifyInstance) {
         todayCents,
         weekCents,
         monthCents,
+        ethMonthCents,
         totalCents,
         count: payments.length,
       },
       providerBreakdown: providerMap,
+      monthlySeries: {
+        gregorian: groupByMonth(dated, gregorianMonth),
+        ethiopian: groupByMonth(dated, ethiopianMonth),
+      },
       dailySeries: Object.entries(dailyMap).map(([date, data]) => ({
         date,
         amountEtb: data.amountCents / 100,
