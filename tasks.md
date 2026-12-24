@@ -169,3 +169,28 @@ Required behaviour:
 ## Review log
 
 Claude appends findings here after each batch. A `REWORK` entry must be fixed before the next batch.
+
+---
+
+## T15 (URGENT, do before T02): nothing hard-coded, everything from the backend
+
+Owner's words: "zero hard coded items, all controlled from the backend, no more Dr. Hana, no more quotes added". The client reviews this next.
+
+**Forbidden in any shipped source** (src/, admin/src, public-app/src, both index.html and vite.config.ts): the practitioner's or practice's name ("Hana", "Almaz", "YerasWEg", "YW" initials), demo phone/account numbers as data, unsplash URLs, the address ("Bulgaria", "African Union"), prices used as fallbacks (1200, 300, 25%), the verifier URL, and any invented quote or testimonial. Input placeholders such as "0911234567" or "Hana Girma" become neutral ("09XXXXXXXX", "Full name").
+
+**Backend (single source of truth)**
+1. `settings.service.ts` defaults become neutral placeholders: practiceName "My Practice"; practitionerName, credentials, quote, quoteAuthor, bio, locationText, verifierBaseUrl empty; trainingPosters [] and paymentAccounts []. `normalizeVerifierBaseUrl` falls back to `env.VERIFIER_BASE_URL` or '' (env only). With no receiving account or verifier URL, verification fails closed into manual review.
+2. New `siteContent` object in settings holding EVERY piece of marketing text on the public site: hero headline, bio fallback, trust line, concern cards (list of title/text), "approach" section (heading, body, pillar list), how-it-works steps, location and confidentiality text, pricing strip, FAQ (list of question/answer), call-to-action bands, headings and subtitles of the workshops/articles/resources pages, footer tagline, late-booking and booking-form notes, portal notices, page title suffix and meta description, and `city`. Defaults are short and neutral. Support tokens {practice}, {practitioner}, {city}, {location}, {duration}, {rate}, {fee}, {providers}, filled in by one shared helper. An empty string or empty list hides that element or section. Do not ship the Amharic "weg" essay or the Amharic trust line as defaults.
+3. Validate `siteContent` with zod (length limits) and return it from GET /api/public/config. Remove every `|| 'literal'` fallback for settings values in routes and services. `feeEtb` comes from the server's fee function only.
+4. All emails and server messages use practiceName / practitionerName / locationText from settings (empty practitioner: "the practice"). Keep wording neutral as CLAUDE.md section 10 requires.
+5. `app.ts`: inject title, description, og tags, theme colour and app name into both served index.html files from settings (HTML-escaped), and serve `/manifest.webmanifest` and the admin manifest dynamically from settings. Source index.html and vite.config.ts carry only neutral placeholders; JSON-LD is built from settings or removed.
+6. Remove demo article/material seeding in `src/db/seedContent.ts` (seed nothing).
+7. One-time upgrade (`PRAGMA user_version = 2`, inside `runDbUpgrades`): in the stored settings row, replace a value ONLY if it exactly equals an old stock default (names, credentials, quote, quoteAuthor, bio, location, the two demo payment accounts, the three unsplash posters). Set `published = 0` for the three demo post slugs when authorName is the old demo name (do not delete). Never touch a value the owner has edited.
+
+**Frontends**
+8. public-app and admin render only what the API returns: no name fallbacks, no default config object with personal data (neutral empty state while loading). Brand initials derive from practiceName. Quote card renders only when she has set a quote.
+9. Admin Settings: a "Website text" tab to edit every `siteContent` field, including adding and removing list items. New content author defaults to practitionerName from settings.
+
+**Tests**: config returns neutral defaults; editing siteContent and names changes /api/public/config, the served index.html title and the manifest; the upgrade replaces stock values and keeps edited ones; a test that scans src/, admin/src, public-app/src and the html/vite config files and fails on "Hana", "Almaz", "YerasWEg", "unsplash", "Bulgaria" (allow only the upgrade's list of old values, in one file `src/db/legacyDefaults.ts`).
+
+Commit message: `feat(content): take all practice details and website text from settings`
