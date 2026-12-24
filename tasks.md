@@ -194,3 +194,8 @@ Owner's words: "zero hard coded items, all controlled from the backend, no more 
 **Tests**: config returns neutral defaults; editing siteContent and names changes /api/public/config, the served index.html title and the manifest; the upgrade replaces stock values and keeps edited ones; a test that scans src/, admin/src, public-app/src and the html/vite config files and fails on "Hana", "Almaz", "YerasWEg", "unsplash", "Bulgaria" (allow only the upgrade's list of old values, in one file `src/db/legacyDefaults.ts`).
 
 Commit message: `feat(content): take all practice details and website text from settings`
+
+### 2026-12-24 review: T01, responsive fixes, T15 (all committed, 67 tests passing)
+- Fixed in review: T15 broke the public-app build (payment account type); backup pruning would have deleted new backups first after the file prefix change; the `.org` verifier typo correction was dropped; portal wording still said "therapist"/"Sanctuary".
+- Deploy note: `SMTP_HOST` and `VERIFIER_BASE_URL` no longer have built-in defaults. The server's environment must set them (or set the verifier URL in admin Settings) before the next deploy, or emails and automatic verification stop.
+- Still open: check pages in a real browser; approved portal users created before T01 are reset to "none" and need re-approval.
