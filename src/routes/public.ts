@@ -15,6 +15,7 @@ import {
   validateVerifiedReceiver,
   validateVerifiedReceiptDate,
   applyVerifiedPaymentToSession,
+  recordUnappliedPayment,
 } from '../services/payment.service';
 import { sendPushNotification } from '../services/notification.service';
 import { sendAppointmentConfirmation, sendRescheduleConfirmation } from '../services/appointmentEmail.service';
@@ -53,10 +54,11 @@ export async function publicRoutes(app: FastifyInstance) {
     const settings = await getSettings();
     const durationsOffered = settings.durationsOffered?.length ? settings.durationsOffered : [60];
     const feesByDuration: Record<number, number> = {};
+    const feesByDurationCents: Record<number, number> = {};
     for (const d of durationsOffered) {
-      feesByDuration[d] = Math.round(
-        computeSchedulingFeeCents(settings.hourlyRateEtb, d, settings.schedulingFeePercent) / 100
-      );
+      const feeCents = computeSchedulingFeeCents(settings.hourlyRateEtb, d, settings.schedulingFeePercent);
+      feesByDurationCents[d] = feeCents;
+      feesByDuration[d] = Math.round(feeCents / 100);
     }
     const primaryDuration = durationsOffered[0];
     return {
@@ -82,6 +84,7 @@ export async function publicRoutes(app: FastifyInstance) {
       schedulingFeePercent: settings.schedulingFeePercent,
       feeEtb: feesByDuration[primaryDuration],
       feesByDuration,
+      feesByDurationCents,
       trainingPosters: settings.trainingPosters,
       paymentAccounts: (settings.paymentAccounts || []).filter(a => a.active),
       rescheduleLeadTimeDays: settings.rescheduleLeadTimeDays,
@@ -124,7 +127,12 @@ export async function publicRoutes(app: FastifyInstance) {
       guardianName: z.string().max(100).optional(),
       startUtc: z.string().min(1, 'Start time is required'),
       durationMin: z.number().int().optional(),
-      consentAccepted: z.boolean().optional(),
+      consentAccepted: z.literal(true, {
+        error: 'You must accept the appointment terms to book.',
+      }),
+      feeNonRefundableAccepted: z.literal(true, {
+        error: 'You must acknowledge that the scheduling fee is non-refundable.',
+      }),
     });
 
     const parsed = schema.safeParse(req.body);
@@ -134,7 +142,7 @@ export async function publicRoutes(app: FastifyInstance) {
 
     const cleanName = sanitizeText(parsed.data.clientName);
     const cleanEmail = sanitizeEmail(parsed.data.clientEmail);
-    const cleanGuardian = parsed.data.guardianName ? sanitizeText(parsed.data.guardianName) : undefined;
+    const cleanGuardian = parsed.data.guardianName ? sanitizeText(parsed.data.guardianName) || undefined : undefined;
     let normalizedPhone: string;
     try {
       normalizedPhone = normalizeEthiopianPhone(parsed.data.clientPhone);
@@ -152,6 +160,8 @@ export async function publicRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: `Unsupported session duration (${requestedDuration} min).` });
     }
 
+    const consentVersion = (settings.consentVersion || '1.0').trim() || '1.0';
+
     try {
       const { client, session } = await createHold({
         displayName: cleanName,
@@ -160,7 +170,7 @@ export async function publicRoutes(app: FastifyInstance) {
         guardianName: cleanGuardian,
         startUtc: new Date(parsed.data.startUtc),
         durationMin: requestedDuration,
-        consentVersion: parsed.data.consentAccepted ? settings.consentVersion : undefined,
+        consentVersion,
       });
 
       return {
@@ -171,6 +181,10 @@ export async function publicRoutes(app: FastifyInstance) {
         clientPublicId: client.publicId,
         feeDueCents: session.feeDueCents,
         feeEtb: Math.round(session.feeDueCents / 100),
+        durationMin: session.durationMin,
+        startUtc: session.startUtc,
+        consentVersion: session.consentVersion,
+        consentAcceptedAt: session.consentAcceptedAt,
         paymentAccounts: (settings.paymentAccounts || []).filter(a => a.active),
       };
     } catch (err: any) {
@@ -178,247 +192,47 @@ export async function publicRoutes(app: FastifyInstance) {
     }
   });
 
-  // Book a session with payment proof & sanitized details
-  app.post('/api/public/booking', { preHandler: bookingRateLimit }, async (req, reply) => {
-    const schema = z.object({
-      clientName: z.string().min(1, 'Name is required').max(100),
-      clientPhone: z.string().min(1, 'Phone is required').max(30),
-      clientEmail: z.string().optional(),
-      guardianName: z.string().max(100).optional(),
-      startUtc: z.string().min(1, 'Start time is required'),
-      durationMin: z.number().int().optional(),
-      provider: PaymentProviderSchema,
-      reference: z.string().min(1, 'Payment reference is required').max(100),
-      screenshotBase64: z.string().optional(),
-      consentAccepted: z.boolean().optional(),
-    });
+  // Poll hold status and payment totals (secret-protected, no personal data)
+  app.get('/api/public/holds/:id', { preHandler: slotsRateLimit }, async (req, reply) => {
+    const paramsSchema = z.object({ id: z.coerce.number().int().positive() });
+    const params = paramsSchema.safeParse(req.params);
+    if (!params.success) return reply.status(400).send({ error: 'Invalid session ID' });
 
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'Invalid input' });
+    const [session] = db.select().from(sessionsTable).where(eq(sessionsTable.id, params.data.id)).all();
+    if (!session) return reply.status(404).send({ error: 'Session not found' });
+
+    const rawSecret = req.headers['x-hold-secret'];
+    const holdSecret = typeof rawSecret === 'string' ? rawSecret : '';
+    if (!safeCompareSecret(session.holdSecret, holdSecret)) {
+      return reply.status(403).send({ error: 'Invalid or missing hold authorization token.' });
     }
 
-    const { clientName, clientPhone, clientEmail, guardianName, startUtc, provider, reference, screenshotBase64 } = parsed.data;
+    const verifiedPayments = db.select({ amountCents: paymentsTable.amountCents })
+      .from(paymentsTable)
+      .where(and(eq(paymentsTable.sessionId, session.id), eq(paymentsTable.verified, true)))
+      .all();
+    const amountPaidCents = verifiedPayments.reduce((sum, p) => sum + p.amountCents, 0);
+    const amountDueCents = session.feeDueCents;
+    const remainingCents = Math.max(0, amountDueCents - amountPaidCents);
 
-    // 1. Sanitize text and normalize phone
-    const cleanName = sanitizeText(clientName);
-    const cleanReference = sanitizeText(reference);
-    const cleanEmail = sanitizeEmail(clientEmail);
-    const cleanGuardian = guardianName ? sanitizeText(guardianName) : undefined;
-    let normalizedPhone: string;
-    try {
-      normalizedPhone = normalizeEthiopianPhone(clientPhone);
-    } catch (err: any) {
-      return reply.status(400).send({ error: err.message || 'Invalid Ethiopian phone number' });
-    }
+    const isExpired =
+      (session.status === 'held' || session.status === 'awaiting_payment') &&
+      Boolean(session.holdExpiresAt && new Date(session.holdExpiresAt).getTime() < Date.now());
+    const effectiveStatus = isExpired ? 'expired' : session.status;
 
-    if (!cleanName) {
-      return reply.status(400).send({ error: 'Please provide a valid name.' });
-    }
-    if (!cleanReference) {
-      return reply.status(400).send({ error: 'Please provide a valid payment reference.' });
-    }
-
-    // 2. Global Replay & Near-Duplicate protection across ALL providers
-    const dupCheck = checkGlobalReferenceDuplicate(cleanReference);
-    if (dupCheck.isDuplicate) {
-      return reply.status(400).send({ error: 'This payment reference has already been submitted.' });
-    }
-    if (dupCheck.isNearDuplicate) {
-      return reply.status(400).send({
-        error: 'Invalid or duplicate reference. This reference is too similar to an already registered transaction (differing by only 1-2 characters). Please check your receipt.'
-      });
-    }
-
-    // 3. Validate & store optional screenshot strictly in private receipts directory
-    let screenshotPath: string | undefined = undefined;
-    if (screenshotBase64) {
-      try {
-        screenshotPath = saveReceiptScreenshot(screenshotBase64);
-      } catch (err: any) {
-        return reply.status(400).send({ error: err.message || 'Invalid receipt screenshot.' });
-      }
-    }
-
-    // 4. Create Hold & Client (enforces working hours, holidays, blocks, horizon, overlap)
-    const settings = await getSettings();
-    const offeredDurations = settings.durationsOffered?.length ? settings.durationsOffered : [60];
-    const durationMin = parsed.data.durationMin ?? offeredDurations[0];
-    if (!offeredDurations.includes(durationMin)) {
-      return reply.status(400).send({ error: `Unsupported session duration (${durationMin} min).` });
-    }
-
-    const startDate = new Date(startUtc);
-    let holdResult;
-    try {
-      holdResult = await createHold({
-        displayName: cleanName,
-        phoneE164: normalizedPhone,
-        email: cleanEmail,
-        guardianName: cleanGuardian,
-        startUtc: startDate,
-        durationMin,
-        consentVersion: parsed.data.consentAccepted ? settings.consentVersion : undefined,
-      });
-    } catch (err: any) {
-      return reply.status(400).send({ error: err.message || 'The chosen slot is no longer available.' });
-    }
-
-    const { client, session } = holdResult;
-    const expectedCents = session.feeDueCents;
-
-    const currentAccount = (settings.paymentAccounts || []).find(a => a.provider.toLowerCase() === provider);
-    const accountDigits = currentAccount?.accountNumber ? currentAccount.accountNumber.replace(/\D/g, '') : '';
-    const suffix = provider === 'cbe' ? accountDigits.slice(-8) : accountDigits.slice(-5);
-
-    // 5. Verify payment through verifier service
-    let verifyRes: any = { verified: false, amountCents: 0 };
-    try {
-      verifyRes = await verifyReceipt(provider, cleanReference, {
-        screenshotPath,
-        suffix: suffix || undefined,
-        phoneNumber: normalizedPhone,
-        receiverAccount: currentAccount?.accountNumber,
-        receiverName: currentAccount?.holderName
-      });
-    } catch {
-      verifyRes = { verified: false, amountCents: 0 };
-    }
-
-    // Validate receiver & date when verifier reports verified
-    if (verifyRes.verified) {
-      if (verifyRes.transactionNumber) {
-        const canonicalDup = checkGlobalReferenceDuplicate(verifyRes.transactionNumber);
-        if (canonicalDup.isDuplicate) {
-          db.delete(sessionsTable).where(eq(sessionsTable.id, session.id)).run();
-          return reply.status(400).send({ error: 'This payment transaction has already been registered on another booking.' });
-        }
-      }
-
-      const activeAccounts = (settings.paymentAccounts || []).filter(a => a.active);
-      if (activeAccounts.length === 0) {
-        // Fail closed into manual review when no receiving account is configured
-        verifyRes = {
-          verified: false,
-          error: 'Receiving payment accounts are not configured for automatic confirmation.',
-          raw: verifyRes.raw,
-        };
-      } else {
-        const receiverCheck = validateVerifiedReceiver(verifyRes, provider, settings);
-        if (!receiverCheck.valid) {
-          db.delete(sessionsTable).where(eq(sessionsTable.id, session.id)).run();
-          return reply.status(400).send({ error: receiverCheck.reason });
-        }
-
-        const dateCheck = validateVerifiedReceiptDate(verifyRes, {
-          isSubsequentPayment: false,
-          holdDurationMin: settings.holdDurationMin,
-        });
-        if (!dateCheck.valid) {
-          db.delete(sessionsTable).where(eq(sessionsTable.id, session.id)).run();
-          return reply.status(400).send({ error: dateCheck.reason });
-        }
-      }
-    }
-
-    // If verifier could not confirm transaction and no screenshot was uploaded, reject immediately
-    if (!verifyRes.verified && !screenshotPath) {
-      db.delete(sessionsTable).where(eq(sessionsTable.id, session.id)).run();
-      return reply.status(400).send({
-        error: formatUnverifiedBookingError(verifyRes),
-        code: verifyRes.code,
-      });
-    }
-
-    const txNumber = (verifyRes.verified && verifyRes.transactionNumber ? verifyRes.transactionNumber : cleanReference).trim();
-    const txDate = verifyRes.verified && verifyRes.date ? new Date(verifyRes.date) : new Date();
-    const verifiedAmountCents = typeof verifyRes.amountCents === 'number' ? verifyRes.amountCents : 0;
-    const receiverAccount = verifyRes.receiverAccount || currentAccount?.accountNumber || null;
-    const rawResponseJson = JSON.stringify(verifyRes.raw || {});
-
-    try {
-      const txResult = db.transaction((tx) => {
-        if (verifyRes.verified) {
-          const applied = applyVerifiedPaymentToSession(tx, {
-            sessionId: session.id,
-            expectedCents,
-            provider,
-            reference: txNumber,
-            amountCents: verifiedAmountCents,
-            receiverAccount,
-            paidAt: txDate,
-            method: 'auto',
-            rawResponseJson,
-            screenshotPath,
-          });
-
-          const message = applied.finalStatus === 'confirmed'
-            ? 'Your booking is confirmed!'
-            : `You have paid ${(applied.totalVerifiedCents / 100).toFixed(0)} ETB of ${(expectedCents / 100).toFixed(0)} ETB (timely rate). Please transfer the remaining ${((expectedCents - applied.totalVerifiedCents) / 100).toFixed(0)} ETB to complete confirmation.`;
-
-          return {
-            payment: applied.payment,
-            finalStatus: applied.finalStatus,
-            message,
-          };
-        }
-
-        // Unverified with screenshot -> needs_review, store amountCents = 0 until verified/confirmed
-        const [payment] = tx.insert(paymentsTable).values({
-          sessionId: session.id,
-          provider,
-          reference: txNumber,
-          amountCents: 0,
-          receiverAccount,
-          paidAt: null,
-          verified: false,
-          status: 'pending',
-          overpaid: false,
-          method: 'manual',
-          rawResponseJson,
-          screenshotPath,
-        }).returning().all();
-
-        tx.update(sessionsTable)
-          .set({ status: 'needs_review' })
-          .where(eq(sessionsTable.id, session.id))
-          .run();
-
-        return {
-          payment,
-          finalStatus: 'needs_review',
-          message: 'Your booking proof has been submitted and is pending verification.',
-        };
-      });
-
-      if (txResult.finalStatus === 'confirmed') {
-        sendAppointmentConfirmation(session.id).catch(() => {});
-      }
-
-      return {
-        success: true,
-        sessionId: session.id,
-        holdSecret: session.holdSecret,
-        status: txResult.finalStatus,
-        clientPublicId: client.publicId,
-        message: txResult.message,
-        paymentId: txResult.payment.id,
-        slotStartUtc: session.startUtc,
-        amountPaidEtb: txResult.payment.amountCents / 100,
-        timelyRateEtb: expectedCents / 100,
-        transactionNumber: txNumber,
-        transactionDate: txDate.toISOString(),
-      };
-    } catch (err: any) {
-      db.delete(sessionsTable).where(eq(sessionsTable.id, session.id)).run();
-      if (String(err?.message || '').includes('UNIQUE')) {
-        return reply.status(400).send({ error: 'This payment reference has already been submitted.' });
-      }
-      throw err;
-    }
+    return {
+      sessionId: session.id,
+      status: effectiveStatus,
+      amountPaidCents,
+      amountDueCents,
+      remainingCents,
+      holdExpiresAt: session.holdExpiresAt,
+      startUtc: session.startUtc,
+      durationMin: session.durationMin,
+    };
   });
 
-  // Submit an additional or subsequent payment for an existing held/awaiting_payment session
+  // Submit a payment proof for an existing held/awaiting_payment session (hold-first flow)
   app.post('/api/public/booking/:id/payment', { preHandler: bookingRateLimit }, async (req, reply) => {
     const paramsSchema = z.object({ id: z.coerce.number().int() });
     const params = paramsSchema.safeParse(req.params);
@@ -476,7 +290,9 @@ export async function publicRoutes(app: FastifyInstance) {
 
     const settings = await getSettings();
     const expectedCents = session.feeDueCents;
-    const currentAccount = (settings.paymentAccounts || []).find(a => a.provider.toLowerCase() === provider);
+    const currentAccount = (settings.paymentAccounts || []).find(
+      a => a.active && a.provider.toLowerCase() === provider
+    );
     const accountDigits = currentAccount?.accountNumber ? currentAccount.accountNumber.replace(/\D/g, '') : '';
     const suffix = provider === 'cbe' ? accountDigits.slice(-8) : accountDigits.slice(-5);
 
@@ -493,6 +309,45 @@ export async function publicRoutes(app: FastifyInstance) {
       verifyRes = { verified: false, amountCents: 0 };
     }
 
+    const saveUnapplied = (reasonCode: string, reasonMessage: string | undefined, paidAtValue: Date | null) => {
+      const canonicalTx = (verifyRes.transactionNumber || cleanReference).trim();
+      const canonicalDup = checkGlobalReferenceDuplicate(canonicalTx);
+      if (canonicalDup.isDuplicate) {
+        return { duplicate: true as const };
+      }
+      try {
+        const payment = db.transaction((tx) =>
+          recordUnappliedPayment(tx, {
+            provider,
+            reference: canonicalTx,
+            amountCents: typeof verifyRes.amountCents === 'number' ? verifyRes.amountCents : 0,
+            receiverAccount: verifyRes.receiverAccount || currentAccount?.accountNumber || null,
+            paidAt: paidAtValue,
+            rawResponseJson: JSON.stringify({
+              ...(verifyRes.raw || {}),
+              unappliedReason: reasonCode,
+              ...(reasonMessage ? { reasonMessage } : {}),
+              originalSessionId: session.id,
+              clientId: session.clientId,
+            }),
+            screenshotPath,
+          })
+        );
+        return { duplicate: false as const, payment };
+      } catch (err: any) {
+        if (String(err?.message || '').includes('UNIQUE')) {
+          return { duplicate: true as const };
+        }
+        throw err;
+      }
+    };
+
+    const parseRawReceiptDate = (): Date | null => {
+      if (!verifyRes.date) return null;
+      const d = new Date(verifyRes.date);
+      return isNaN(d.getTime()) ? null : d;
+    };
+
     // Check hold expiration AFTER verifying receipt so verified late money is recorded as unapplied
     const isExpired = Boolean(session.holdExpiresAt && new Date(session.holdExpiresAt).getTime() < Date.now());
     if (isExpired) {
@@ -502,37 +357,23 @@ export async function publicRoutes(app: FastifyInstance) {
         .run();
 
       if (verifyRes.verified) {
-        const canonicalTx = (verifyRes.transactionNumber || cleanReference).trim();
-        const canonicalDup = checkGlobalReferenceDuplicate(canonicalTx);
         const receiverCheck = validateVerifiedReceiver(verifyRes, provider, settings);
-        const dateCheck = validateVerifiedReceiptDate(verifyRes, {
-          sessionCreatedAt: session.createdAt,
-          isSubsequentPayment: true,
-        });
-
-        if (!canonicalDup.isDuplicate && receiverCheck.valid && dateCheck.valid) {
-          db.insert(paymentsTable).values({
-            sessionId: null, // unapplied payment: hold expired
-            provider,
-            reference: canonicalTx,
-            amountCents: typeof verifyRes.amountCents === 'number' ? verifyRes.amountCents : 0,
-            receiverAccount: verifyRes.receiverAccount || currentAccount?.accountNumber || null,
-            paidAt: dateCheck.paidAt || new Date(),
-            verified: true,
-            status: 'verified',
-            overpaid: false,
-            method: 'auto',
-            rawResponseJson: JSON.stringify({
-              ...(verifyRes.raw || {}),
-              unappliedReason: 'hold_expired',
-              originalSessionId: session.id,
-              clientId: session.clientId,
-            }),
-            screenshotPath,
-          }).run();
-
+        if (receiverCheck.valid) {
+          const dateCheck = validateVerifiedReceiptDate(verifyRes, {
+            sessionCreatedAt: session.createdAt,
+            isSubsequentPayment: true,
+          });
+          const saved = saveUnapplied(
+            dateCheck.valid ? 'hold_expired' : 'date_rejected',
+            dateCheck.reason,
+            dateCheck.paidAt || parseRawReceiptDate()
+          );
+          if (saved.duplicate) {
+            return reply.status(400).send({ error: 'This payment transaction has already been registered on another booking.' });
+          }
           return reply.status(400).send({
             error: 'Your hold expired before confirmation. Your verified payment has been saved as an unapplied payment for review — please start a new booking or contact the practice.',
+            unapplied: true,
           });
         }
       }
@@ -566,7 +407,15 @@ export async function publicRoutes(app: FastifyInstance) {
           isSubsequentPayment: true,
         });
         if (!dateCheck.valid) {
-          return reply.status(400).send({ error: dateCheck.reason });
+          // Receiver matched (money reached the practice), so never discard it
+          const saved = saveUnapplied('date_rejected', dateCheck.reason, parseRawReceiptDate());
+          if (saved.duplicate) {
+            return reply.status(400).send({ error: 'This payment transaction has already been registered on another booking.' });
+          }
+          return reply.status(400).send({
+            error: `${dateCheck.reason} Your verified payment has been saved as an unapplied payment for review — please contact the practice or pay after creating your hold.`,
+            unapplied: true,
+          });
         }
       }
     }
@@ -586,6 +435,31 @@ export async function publicRoutes(app: FastifyInstance) {
 
     try {
       const txResult = db.transaction((tx) => {
+        const [freshSession] = tx.select().from(sessionsTable).where(eq(sessionsTable.id, session.id)).all();
+        if (!freshSession || (freshSession.status !== 'held' && freshSession.status !== 'awaiting_payment')) {
+          if (verifyRes.verified) {
+            const unapplied = recordUnappliedPayment(tx, {
+              provider,
+              reference: txNumber,
+              amountCents: verifiedAmountCents,
+              receiverAccount,
+              paidAt: txDate,
+              rawResponseJson: JSON.stringify({
+                ...(verifyRes.raw || {}),
+                unappliedReason: 'session_state_changed',
+                originalSessionId: session.id,
+                clientId: session.clientId,
+              }),
+              screenshotPath,
+            });
+            return { conflictUnapplied: true as const, payment: unapplied, status: freshSession?.status };
+          }
+          throw Object.assign(
+            new Error(`Cannot attach payment to a session with status "${freshSession?.status ?? 'unknown'}".`),
+            { statusCode: 400 }
+          );
+        }
+
         if (verifyRes.verified) {
           const applied = applyVerifiedPaymentToSession(tx, {
             sessionId: session.id,
@@ -602,7 +476,13 @@ export async function publicRoutes(app: FastifyInstance) {
           const message = applied.finalStatus === 'confirmed'
             ? 'Your booking is confirmed!'
             : `You have paid ${(applied.totalVerifiedCents / 100).toFixed(0)} ETB of ${(expectedCents / 100).toFixed(0)} ETB (timely rate). Please transfer the remaining ${((expectedCents - applied.totalVerifiedCents) / 100).toFixed(0)} ETB to complete your confirmation.`;
-          return { payment: applied.payment, finalStatus: applied.finalStatus, message };
+          return {
+            conflictUnapplied: false as const,
+            payment: applied.payment,
+            finalStatus: applied.finalStatus,
+            totalVerifiedCents: applied.totalVerifiedCents,
+            message,
+          };
         }
 
         const [payment] = tx.insert(paymentsTable).values({
@@ -626,11 +506,20 @@ export async function publicRoutes(app: FastifyInstance) {
           .run();
 
         return {
+          conflictUnapplied: false as const,
           payment,
           finalStatus: 'needs_review',
+          totalVerifiedCents: 0,
           message: 'Your payment proof has been submitted and is pending verification.',
         };
       });
+
+      if (txResult.conflictUnapplied) {
+        return reply.status(400).send({
+          error: 'This hold is no longer active. Your verified payment has been saved as an unapplied payment for review.',
+          unapplied: true,
+        });
+      }
 
       if (txResult.finalStatus === 'confirmed') {
         sendAppointmentConfirmation(session.id).catch(() => {});
@@ -643,12 +532,19 @@ export async function publicRoutes(app: FastifyInstance) {
         clientPublicId: client?.publicId,
         message: txResult.message,
         paymentId: txResult.payment.id,
+        slotStartUtc: session.startUtc,
         amountPaidEtb: txResult.payment.amountCents / 100,
         timelyRateEtb: expectedCents / 100,
+        amountPaidCents: txResult.totalVerifiedCents,
+        amountDueCents: expectedCents,
+        remainingCents: Math.max(0, expectedCents - txResult.totalVerifiedCents),
         transactionNumber: txNumber,
         transactionDate: txDate.toISOString(),
       };
     } catch (err: any) {
+      if (err?.statusCode) {
+        return reply.status(err.statusCode).send({ error: err.message });
+      }
       if (String(err?.message || '').includes('UNIQUE')) {
         return reply.status(400).send({ error: 'This payment reference has already been submitted.' });
       }

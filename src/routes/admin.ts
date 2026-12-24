@@ -916,7 +916,9 @@ export async function adminRoutes(app: FastifyInstance) {
     const effectiveReference = (bodyData.reference || row.payment.reference).trim();
 
     const settings = await getSettings();
-    const currentAccount = (settings.paymentAccounts || []).find(a => a.provider.toLowerCase() === effectiveProvider);
+    const currentAccount = (settings.paymentAccounts || []).find(
+      a => a.active && a.provider.toLowerCase() === effectiveProvider
+    );
     const accountDigits = currentAccount?.accountNumber ? currentAccount.accountNumber.replace(/\D/g, '') : '';
     const defaultSuffix = effectiveProvider === 'cbe' ? accountDigits.slice(-8) : accountDigits.slice(-5);
     const suffix = bodyData.suffix?.trim() || defaultSuffix;
@@ -959,6 +961,7 @@ export async function adminRoutes(app: FastifyInstance) {
       sessionCreatedAt: row.session?.createdAt,
       isSubsequentPayment: Boolean(row.session),
       holdDurationMin: settings.holdDurationMin,
+      preHoldGraceMin: Math.max(settings.holdDurationMin ?? 20, 30),
     });
     if (!dateCheck.valid) {
       return reply.status(422).send({

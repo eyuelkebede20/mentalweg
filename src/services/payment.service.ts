@@ -128,6 +128,7 @@ export function validateVerifiedReceiptDate(
     sessionCreatedAt?: Date | null;
     isSubsequentPayment?: boolean;
     holdDurationMin?: number;
+    preHoldGraceMin?: number;
   }
 ): { valid: boolean; paidAt?: Date; reason?: string } {
   if (!verifyRes.date) {
@@ -156,7 +157,8 @@ export function validateVerifiedReceiptDate(
 
   if (options.isSubsequentPayment && options.sessionCreatedAt) {
     const createdMs = new Date(options.sessionCreatedAt).getTime();
-    if (parsed.getTime() < createdMs - 60 * 1000) {
+    const graceMin = options.preHoldGraceMin ?? 1;
+    if (parsed.getTime() < createdMs - graceMin * 60 * 1000) {
       return {
         valid: false,
         reason: 'Receipt timestamp predates this appointment hold.',
@@ -174,6 +176,39 @@ export function validateVerifiedReceiptDate(
   }
 
   return { valid: true, paidAt: parsed };
+}
+
+/**
+ * Records a verified payment that cannot be applied to a hold (e.g. expired hold or date mismatch)
+ * with sessionId = null so the money trail is preserved for admin review.
+ */
+export function recordUnappliedPayment(
+  tx: any,
+  params: {
+    provider: string;
+    reference: string;
+    amountCents: number;
+    receiverAccount: string | null;
+    paidAt: Date | null;
+    rawResponseJson: string;
+    screenshotPath?: string;
+  }
+) {
+  const [payment] = tx.insert(paymentsTable).values({
+    sessionId: null,
+    provider: params.provider,
+    reference: params.reference,
+    amountCents: params.amountCents,
+    receiverAccount: params.receiverAccount,
+    paidAt: params.paidAt,
+    verified: true,
+    status: 'verified',
+    overpaid: false,
+    method: 'auto',
+    rawResponseJson: params.rawResponseJson,
+    screenshotPath: params.screenshotPath,
+  }).returning().all();
+  return payment;
 }
 
 export function applyVerifiedPaymentToSession(
