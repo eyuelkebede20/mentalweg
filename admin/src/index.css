@@ -965,13 +965,31 @@ html[data-theme="dark"] .slot-choice-card:hover {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 10px;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex: 1;
   min-height: 0;
 }
 .calendar-wrap .fc {
   width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .calendar-header {
+    padding: 12px 10px 8px;
+  }
+  .calendar-wrap {
+    margin: 4px 0 8px;
+  }
+  .calendar-wrap .fc-timeGridWeek-view {
+    min-width: 560px;
+  }
+  .calendar-wrap .fc-timegrid-axis-cushion {
+    font-size: 11px;
+  }
 }
 
 /* ==========================================================================

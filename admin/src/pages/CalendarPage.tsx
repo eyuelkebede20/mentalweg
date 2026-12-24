@@ -42,6 +42,18 @@ export default function CalendarPage() {
   const [events, setEvents] = useState<any[]>([]);
   const [clients, setClients] = useState<ClientItem[]>([]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const handleViewportChange = (e: MediaQueryListEvent) => {
+      const nextView = e.matches ? 'timeGridDay' : 'timeGridWeek';
+      setCalendarView(nextView);
+      calendarRef.current?.getApi().changeView(nextView);
+    };
+    mq.addEventListener('change', handleViewportChange);
+    return () => mq.removeEventListener('change', handleViewportChange);
+  }, []);
+
   // UNIFIED SLOT ACTION MODAL STATE
   const [slotModalOpen, setSlotModalOpen] = useState(false);
   const [slotModalTab, setSlotModalTab] = useState<'choose' | 'quick_slot' | 'block_time' | 'weekly_series'>('choose');

@@ -529,7 +529,7 @@ export default function PatientDashboard({
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--ink)', textTransform: 'uppercase', marginBottom: '8px' }}>
                     Choose an Open Slot ({bookingSlots.length})
                   </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: '10px', maxHeight: '280px', overflowY: 'auto' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(220px, 100%), 1fr))', gap: '10px', maxHeight: '280px', overflowY: 'auto' }}>
                     {bookingSlots.slice(0, 40).map(slot => {
                       const slotDate = new Date(slot.startUtc);
                       const isSelected = selectedBookingSlot === slot.startUtc;
@@ -654,7 +654,7 @@ export default function PatientDashboard({
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--ink)', textTransform: 'uppercase', marginBottom: '8px' }}>
                     Available Open Slots ({rescheduleSlots.length})
                   </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: '10px', maxHeight: '280px', overflowY: 'auto' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(220px, 100%), 1fr))', gap: '10px', maxHeight: '280px', overflowY: 'auto' }}>
                     {rescheduleSlots.slice(0, 40).map(slot => {
                       const slotDate = new Date(slot.startUtc);
                       const isSelected = selectedRescheduleSlot === slot.startUtc;

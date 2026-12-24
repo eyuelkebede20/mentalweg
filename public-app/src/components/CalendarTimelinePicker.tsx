@@ -1,10 +1,18 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Calendar as CalendarIcon, Clock, X, ChevronLeft, ChevronRight, Check, AlertCircle } from 'lucide-react';
 import { type TimeConvention, formatTimeSlot, formatEthiopianCalendarDate } from '../utils/ethiopianTime';
 
 interface SlotData {
   startUtc: string;
   durationMin: number;
+}
+
+/** Format a local Date as YYYY-MM-DD without UTC-offset day shifting. */
+function toCalendarDateKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 interface Props {
@@ -53,8 +61,9 @@ export default function CalendarTimelinePicker({
   });
 
   // Fetch 30 days of slots
-  useEffect(() => {
+  const fetchSlots = useCallback(() => {
     setLoading(true);
+    setError(null);
     const from = new Date().toISOString();
     const to = new Date(Date.now() + 30 * 24 * 3600000).toISOString();
 
@@ -64,7 +73,7 @@ export default function CalendarTimelinePicker({
         return r.json();
       })
       .then(data => {
-        setSlots(data);
+        setSlots(Array.isArray(data) ? data : []);
         setLoading(false);
       })
       .catch(err => {
@@ -72,6 +81,10 @@ export default function CalendarTimelinePicker({
         setLoading(false);
       });
   }, [durationMin]);
+
+  useEffect(() => {
+    fetchSlots();
+  }, [fetchSlots]);
 
   // Map slots by Date string YYYY-MM-DD
   const slotsByDate = useMemo(() => {
@@ -111,7 +124,7 @@ export default function CalendarTimelinePicker({
     // Padding before 1st of month
     for (let i = adjustedStart; i > 0; i--) {
       const d = new Date(year, month, 1 - i);
-      const dateKey = d.toISOString().split('T')[0];
+      const dateKey = toCalendarDateKey(d);
       days.push({
         date: d,
         dateKey,
@@ -124,7 +137,7 @@ export default function CalendarTimelinePicker({
     // Days in current month
     for (let day = 1; day <= daysInMonth; day++) {
       const d = new Date(year, month, day);
-      const dateKey = d.toISOString().split('T')[0];
+      const dateKey = toCalendarDateKey(d);
       days.push({
         date: d,
         dateKey,
@@ -162,7 +175,7 @@ export default function CalendarTimelinePicker({
   }, [activeDate]);
 
   // Hourly slots for activeDate
-  const activeDateKey = activeDate.toISOString().split('T')[0];
+  const activeDateKey = toCalendarDateKey(activeDate);
   const activeDaySlots = slotsByDate.get(activeDateKey) || [];
 
   // Parse shift range in hours
@@ -172,31 +185,55 @@ export default function CalendarTimelinePicker({
   // Build full working-hours timeline for active day
   const timelineHours = useMemo(() => {
     const hours: Array<{
-      hour24: number;
+      key: string;
       slotMatch: SlotData | null;
       isAvailable: boolean;
       utcEstimatedDate: Date;
     }> = [];
+    const matchedUtcSet = new Set<string>();
 
     for (let h = startHour; h < endHour; h++) {
-      // Hour h in East Africa Time (UTC+3) corresponds to UTC hour (h - 3)
-      const dateCopy = new Date(activeDate);
-      dateCopy.setUTCHours(h - 3, 0, 0, 0);
+      // Hour h in East Africa Time (UTC+3) on the selected calendar day
+      const dateCopy = new Date(Date.UTC(
+        activeDate.getFullYear(),
+        activeDate.getMonth(),
+        activeDate.getDate(),
+        h - 3,
+        0,
+        0,
+        0
+      ));
 
       // Check if slotMatch exists in activeDaySlots
       const match = activeDaySlots.find(s => {
         const sDate = new Date(s.startUtc);
         const sEatHour = (sDate.getUTCHours() + 3) % 24;
-        return sEatHour === h;
+        return sEatHour === h && sDate.getUTCMinutes() === 0;
       }) || null;
 
+      if (match) matchedUtcSet.add(match.startUtc);
+
       hours.push({
-        hour24: h,
+        key: `${h}:00`,
         slotMatch: match,
         isAvailable: match !== null,
         utcEstimatedDate: dateCopy,
       });
     }
+
+    // Include any available slots on this date that fall on half-hours or outside default bounds
+    for (const s of activeDaySlots) {
+      if (!matchedUtcSet.has(s.startUtc)) {
+        hours.push({
+          key: s.startUtc,
+          slotMatch: s,
+          isAvailable: true,
+          utcEstimatedDate: new Date(s.startUtc),
+        });
+      }
+    }
+
+    hours.sort((a, b) => a.utcEstimatedDate.getTime() - b.utcEstimatedDate.getTime());
     return hours;
   }, [startHour, endHour, activeDate, activeDaySlots]);
 
@@ -253,7 +290,7 @@ export default function CalendarTimelinePicker({
         <div className="calendar-error-state">
           <AlertCircle className="w-6 h-6 text-red-500" />
           <p>{error}</p>
-          <button onClick={() => window.location.reload()} className="btn-retry">Try Again</button>
+          <button type="button" onClick={fetchSlots} className="btn-retry">Try Again</button>
         </div>
       )}
 
@@ -264,6 +301,7 @@ export default function CalendarTimelinePicker({
             <button
               type="button"
               className="month-nav-btn"
+              aria-label="Previous month"
               onClick={() => {
                 const prev = new Date(currentMonth);
                 prev.setMonth(prev.getMonth() - 1);
@@ -283,6 +321,7 @@ export default function CalendarTimelinePicker({
             <button
               type="button"
               className="month-nav-btn"
+              aria-label="Next month"
               onClick={() => {
                 const next = new Date(currentMonth);
                 next.setMonth(next.getMonth() + 1);
@@ -307,24 +346,35 @@ export default function CalendarTimelinePicker({
             {calendarDays.map((cd, idx) => {
               const isSelected = cd.dateKey === activeDateKey;
               const hasSlots = cd.slotsCount > 0 && !cd.isPast;
+              const ethDateLabel = formatEthiopianCalendarDate(cd.date);
+              const ethDayNum = ethDateLabel.split(' ')[1] || '';
+
+              if (hasSlots) {
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    className={`calendar-cell available ${!cd.isCurrentMonth ? 'outside' : ''} ${isSelected ? 'selected-date' : ''}`}
+                    onClick={() => handleDateClick(cd.date, cd.slotsCount)}
+                    aria-label={`${cd.date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}, ${cd.slotsCount} open ${cd.slotsCount === 1 ? 'slot' : 'slots'}`}
+                  >
+                    <span className="cell-day-num">{cd.date.getDate()}</span>
+                    <span className="cell-ethiopian-num">{ethDayNum}</span>
+                    <span className="slot-pill">
+                      {cd.slotsCount}<span className="slot-pill-label"> open</span>
+                    </span>
+                  </button>
+                );
+              }
 
               return (
                 <div
                   key={idx}
-                  className={`calendar-cell ${!cd.isCurrentMonth ? 'outside' : ''} ${cd.isPast ? 'past' : ''} ${hasSlots ? 'available' : 'unavailable'} ${isSelected ? 'selected-date' : ''}`}
-                  onClick={() => handleDateClick(cd.date, cd.slotsCount)}
-                  role={hasSlots ? 'button' : undefined}
-                  tabIndex={hasSlots ? 0 : -1}
+                  className={`calendar-cell unavailable ${!cd.isCurrentMonth ? 'outside' : ''} ${cd.isPast ? 'past' : ''} ${isSelected ? 'selected-date' : ''}`}
                 >
                   <span className="cell-day-num">{cd.date.getDate()}</span>
-                  <span className="cell-ethiopian-num">
-                    {formatEthiopianCalendarDate(cd.date).split(' ')[1] || ''}
-                  </span>
-                  {hasSlots ? (
-                    <span className="slot-pill">{cd.slotsCount} open</span>
-                  ) : (
-                    <span className="off-pill">Off</span>
-                  )}
+                  <span className="cell-ethiopian-num">{ethDayNum}</span>
+                  <span className="off-pill">Off</span>
                 </div>
               );
             })}
@@ -343,7 +393,7 @@ export default function CalendarTimelinePicker({
             <span className="timeline-week-label">Weekly Timeline:</span>
             <div className="week-buttons-row">
               {currentWeekDays.map((wDate, idx) => {
-                const wKey = wDate.toISOString().split('T')[0];
+                const wKey = toCalendarDateKey(wDate);
                 const count = slotsByDate.get(wKey)?.length || 0;
                 const isCurrent = wKey === activeDateKey;
 
@@ -377,12 +427,12 @@ export default function CalendarTimelinePicker({
 
           <div className="timeline-slots-grid">
             {timelineHours.map((th) => {
-              const formatted = formatTimeSlot(th.utcEstimatedDate, timeConvention, 60);
+              const formatted = formatTimeSlot(th.utcEstimatedDate, timeConvention, durationMin);
               const isSelected = selectedSlot && new Date(selectedSlot.startUtc).getTime() === (th.slotMatch ? new Date(th.slotMatch.startUtc).getTime() : -1);
 
               if (!th.isAvailable || !th.slotMatch) {
                 return (
-                  <div key={th.hour24} className="timeline-slot-row disabled">
+                  <div key={th.key} className="timeline-slot-row disabled">
                     <div className="slot-time-block">
                       <span className="slot-primary-time">{formatted.primary}</span>
                       <span className="slot-secondary-time">{formatted.secondary}</span>
@@ -393,12 +443,11 @@ export default function CalendarTimelinePicker({
               }
 
               return (
-                <div
-                  key={th.hour24}
+                <button
+                  key={th.key}
+                  type="button"
                   className={`timeline-slot-row open ${isSelected ? 'selected' : ''}`}
                   onClick={() => onSelectSlot(th.slotMatch!)}
-                  role="button"
-                  tabIndex={0}
                 >
                   <div className="slot-time-block">
                     <span className="slot-primary-time">{formatted.primary}</span>
@@ -411,10 +460,10 @@ export default function CalendarTimelinePicker({
                         <span>Selected</span>
                       </span>
                     ) : (
-                      <span className="hover-select-cue">Click to Select (1 hr)</span>
+                      <span className="hover-select-cue">Click to Select ({durationMin} min)</span>
                     )}
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
