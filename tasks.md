@@ -4,6 +4,10 @@ You are fixing a live-bound booking app. Claude reviewed it and will review ever
 Read `CLAUDE.md` (the spec), then `issues.md` (the defects, IDs `I-..`), then this file.
 The earlier build tracker that was in this file is in git history.
 
+## How we work (updated 2026-12-24)
+
+You have **no shell access** in this setup. Running any command ends your session, so use only your file tools to read, search and edit. You write the code and tests for one task per session. Claude reviews the diff, runs the checks and commits it, or sends it back to you. Where the rules below say to run or commit something, Claude does that step.
+
 ## Rules
 
 1. **Do only the tasks named in your prompt**, in order. One task, one commit.
