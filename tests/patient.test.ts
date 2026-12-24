@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, beforeAll, afterAll, vi, onTestFinished } from 'vitest';
 import { db, rawSqlite, runDbUpgrades } from '../src/db';
-import { accountRequestsTable, clientsTable, sessionsTable, sessionChangesTable } from '../src/db/schema';
+import { accountRequestsTable, clientsTable, patientSessionsTable, sessionsTable, sessionChangesTable } from '../src/db/schema';
 import { buildApp } from '../src/app';
 import { updateSettings } from '../src/services/settings.service';
 import { createHold } from '../src/services/hold.service';
@@ -39,6 +39,7 @@ describe('Patient Authentication, Approval, and Dashboard System', () => {
     });
 
     clearRateLimitsForTests();
+    await db.delete(patientSessionsTable);
     await db.delete(accountRequestsTable);
     await db.delete(sessionChangesTable);
     await db.delete(sessionsTable);
@@ -1015,5 +1016,265 @@ describe('Patient Authentication, Approval, and Dashboard System', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(hashSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores only the session id in the signed cookie, checks expiry server-side, and rejects old JSON cookies (T02)', async () => {
+    const pwdHash = await hashPassword('SessionPass123!');
+    const [client] = db.insert(clientsTable).values({
+      publicId: 'C-0801',
+      displayName: 'Session Cookie Client',
+      phoneE164: '+251911880101',
+      email: 'session-cookie@example.com',
+      passwordHash: pwdHash,
+      approvalStatus: 'approved',
+      isVerified: true,
+    }).returning().all();
+
+    const loginRes = await app.inject({
+      method: 'POST',
+      url: '/api/patient/login',
+      payload: { email: 'session-cookie@example.com', password: 'SessionPass123!' },
+    });
+    expect(loginRes.statusCode).toBe(200);
+
+    const cookieValue = loginRes.cookies.find((c: any) => c.name === 'patient_session')?.value;
+    expect(cookieValue).toBeTruthy();
+
+    const unsigned = app.unsignCookie(cookieValue!);
+    expect(unsigned.valid).toBe(true);
+    expect(unsigned.value).toMatch(/^[0-9a-f-]{36}$/i);
+
+    const sessionRows = db.select().from(patientSessionsTable).where(eq(patientSessionsTable.clientId, client.id)).all();
+    expect(sessionRows.length).toBe(1);
+    expect(sessionRows[0].id).toBe(unsigned.value);
+
+    // Valid server-side session works
+    const dashOk = await app.inject({
+      method: 'GET',
+      url: '/api/patient/dashboard',
+      cookies: { patient_session: cookieValue! },
+    });
+    expect(dashOk.statusCode).toBe(200);
+
+    // Old-style JSON cookie payload (even when validly signed) is rejected
+    const oldStyleCookie = app.signCookie(JSON.stringify({ clientId: client.id, email: client.email }));
+    const oldDashRes = await app.inject({
+      method: 'GET',
+      url: '/api/patient/dashboard',
+      cookies: { patient_session: oldStyleCookie },
+    });
+    expect(oldDashRes.statusCode).toBe(401);
+
+    const oldMeRes = await app.inject({
+      method: 'GET',
+      url: '/api/patient/me',
+      cookies: { patient_session: oldStyleCookie },
+    });
+    expect(oldMeRes.statusCode).toBe(200);
+    expect(JSON.parse(oldMeRes.body).authenticated).toBe(false);
+
+    const oldBookRes = await app.inject({
+      method: 'POST',
+      url: '/api/patient/sessions/book',
+      cookies: { patient_session: oldStyleCookie },
+      payload: { startUtc: getNextWorkingSlotUtc(6).toISOString(), durationMin: 60 },
+    });
+    expect(oldBookRes.statusCode).toBe(401);
+
+    // Server-side expiry invalidates the session even with a valid cookie
+    db.update(patientSessionsTable)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(patientSessionsTable.id, sessionRows[0].id))
+      .run();
+
+    const expiredDashRes = await app.inject({
+      method: 'GET',
+      url: '/api/patient/dashboard',
+      cookies: { patient_session: cookieValue! },
+    });
+    expect(expiredDashRes.statusCode).toBe(401);
+
+    const expiredMeRes = await app.inject({
+      method: 'GET',
+      url: '/api/patient/me',
+      cookies: { patient_session: cookieValue! },
+    });
+    expect(JSON.parse(expiredMeRes.body).authenticated).toBe(false);
+  });
+
+  it('revokes the logged-out session without invalidating other sessions (T02)', async () => {
+    const pwdHash = await hashPassword('LogoutPass123!');
+    const [client] = db.insert(clientsTable).values({
+      publicId: 'C-0802',
+      displayName: 'Multi Session Client',
+      phoneE164: '+251911880102',
+      email: 'multi-session@example.com',
+      passwordHash: pwdHash,
+      approvalStatus: 'approved',
+      isVerified: true,
+    }).returning().all();
+
+    const login1 = await app.inject({
+      method: 'POST',
+      url: '/api/patient/login',
+      payload: { email: 'multi-session@example.com', password: 'LogoutPass123!' },
+    });
+    const login2 = await app.inject({
+      method: 'POST',
+      url: '/api/patient/login',
+      payload: { email: 'multi-session@example.com', password: 'LogoutPass123!' },
+    });
+
+    const cookie1 = login1.cookies.find((c: any) => c.name === 'patient_session')!.value;
+    const cookie2 = login2.cookies.find((c: any) => c.name === 'patient_session')!.value;
+
+    expect(db.select().from(patientSessionsTable).where(eq(patientSessionsTable.clientId, client.id)).all().length).toBe(2);
+
+    const logoutRes = await app.inject({
+      method: 'POST',
+      url: '/api/patient/logout',
+      cookies: { patient_session: cookie1 },
+    });
+    expect(logoutRes.statusCode).toBe(200);
+
+    // Replaying logged-out cookie1 fails
+    const dash1After = await app.inject({
+      method: 'GET',
+      url: '/api/patient/dashboard',
+      cookies: { patient_session: cookie1 },
+    });
+    expect(dash1After.statusCode).toBe(401);
+
+    // Other session cookie2 stays valid
+    const dash2After = await app.inject({
+      method: 'GET',
+      url: '/api/patient/dashboard',
+      cookies: { patient_session: cookie2 },
+    });
+    expect(dash2After.statusCode).toBe(200);
+  });
+
+  it('returns 401 on /api/patient/dashboard after reject, password reset, and client delete (I-06, T02)', async () => {
+    const adminCookies = await loginTestAdmin(app);
+    const pwdHash = await hashPassword('RevokeTest123!');
+
+    // 1. Reject revokes active session
+    const [rejectClient] = db.insert(clientsTable).values({
+      publicId: 'C-0803',
+      displayName: 'Reject Target',
+      phoneE164: '+251911880103',
+      email: 'reject-target@example.com',
+      passwordHash: pwdHash,
+      approvalStatus: 'approved',
+      isVerified: true,
+    }).returning().all();
+
+    const rejectLogin = await app.inject({
+      method: 'POST',
+      url: '/api/patient/login',
+      payload: { email: 'reject-target@example.com', password: 'RevokeTest123!' },
+    });
+    const rejectCookie = rejectLogin.cookies.find((c: any) => c.name === 'patient_session')!.value;
+    expect((await app.inject({ method: 'GET', url: '/api/patient/dashboard', cookies: { patient_session: rejectCookie } })).statusCode).toBe(200);
+
+    const rejectRes = await app.inject({
+      method: 'POST',
+      url: `/api/admin/patients/${rejectClient.id}/reject`,
+      cookies: adminCookies,
+    });
+    expect(rejectRes.statusCode).toBe(200);
+    expect(db.select().from(patientSessionsTable).where(eq(patientSessionsTable.clientId, rejectClient.id)).all().length).toBe(0);
+
+    expect((await app.inject({ method: 'GET', url: '/api/patient/dashboard', cookies: { patient_session: rejectCookie } })).statusCode).toBe(401);
+    expect(JSON.parse((await app.inject({ method: 'GET', url: '/api/patient/me', cookies: { patient_session: rejectCookie } })).body).authenticated).toBe(false);
+    expect((await app.inject({
+      method: 'POST',
+      url: '/api/patient/sessions/book',
+      cookies: { patient_session: rejectCookie },
+      payload: { startUtc: getNextWorkingSlotUtc(6).toISOString(), durationMin: 60 },
+    })).statusCode).toBe(401);
+
+    // 2. Password reset revokes active session
+    const [resetClient] = db.insert(clientsTable).values({
+      publicId: 'C-0804',
+      displayName: 'Reset Target',
+      phoneE164: '+251911880104',
+      email: 'reset-target@example.com',
+      passwordHash: pwdHash,
+      approvalStatus: 'approved',
+      isVerified: true,
+    }).returning().all();
+
+    const resetLogin = await app.inject({
+      method: 'POST',
+      url: '/api/patient/login',
+      payload: { email: 'reset-target@example.com', password: 'RevokeTest123!' },
+    });
+    const resetCookie = resetLogin.cookies.find((c: any) => c.name === 'patient_session')!.value;
+    expect((await app.inject({ method: 'GET', url: '/api/patient/dashboard', cookies: { patient_session: resetCookie } })).statusCode).toBe(200);
+
+    await app.inject({
+      method: 'POST',
+      url: '/api/patient/forgot-password',
+      payload: { email: 'reset-target@example.com' },
+    });
+    const [withResetToken] = db.select().from(clientsTable).where(eq(clientsTable.id, resetClient.id)).all();
+    expect(withResetToken.resetToken).toBeTruthy();
+
+    const doResetRes = await app.inject({
+      method: 'POST',
+      url: '/api/patient/reset-password',
+      payload: { token: withResetToken.resetToken, newPassword: 'BrandNewPassword789!' },
+    });
+    expect(doResetRes.statusCode).toBe(200);
+    expect(db.select().from(patientSessionsTable).where(eq(patientSessionsTable.clientId, resetClient.id)).all().length).toBe(0);
+
+    expect((await app.inject({ method: 'GET', url: '/api/patient/dashboard', cookies: { patient_session: resetCookie } })).statusCode).toBe(401);
+
+    // New login works after password reset
+    const relogin = await app.inject({
+      method: 'POST',
+      url: '/api/patient/login',
+      payload: { email: 'reset-target@example.com', password: 'BrandNewPassword789!' },
+    });
+    expect(relogin.statusCode).toBe(200);
+    const reloginCookie = relogin.cookies.find((c: any) => c.name === 'patient_session')!.value;
+    expect((await app.inject({ method: 'GET', url: '/api/patient/dashboard', cookies: { patient_session: reloginCookie } })).statusCode).toBe(200);
+
+    // 3. Client delete revokes active session
+    const [deleteClient] = db.insert(clientsTable).values({
+      publicId: 'C-0805',
+      displayName: 'Delete Target',
+      phoneE164: '+251911880105',
+      email: 'delete-target@example.com',
+      passwordHash: pwdHash,
+      approvalStatus: 'approved',
+      isVerified: true,
+    }).returning().all();
+
+    const deleteLogin = await app.inject({
+      method: 'POST',
+      url: '/api/patient/login',
+      payload: { email: 'delete-target@example.com', password: 'RevokeTest123!' },
+    });
+    const deleteCookie = deleteLogin.cookies.find((c: any) => c.name === 'patient_session')!.value;
+    expect((await app.inject({ method: 'GET', url: '/api/patient/dashboard', cookies: { patient_session: deleteCookie } })).statusCode).toBe(200);
+
+    const deleteRes = await app.inject({
+      method: 'DELETE',
+      url: `/api/admin/clients/${deleteClient.id}`,
+      cookies: adminCookies,
+    });
+    expect(deleteRes.statusCode).toBe(200);
+    expect(db.select().from(patientSessionsTable).where(eq(patientSessionsTable.clientId, deleteClient.id)).all().length).toBe(0);
+
+    expect((await app.inject({ method: 'GET', url: '/api/patient/dashboard', cookies: { patient_session: deleteCookie } })).statusCode).toBe(401);
+    expect(JSON.parse((await app.inject({ method: 'GET', url: '/api/patient/me', cookies: { patient_session: deleteCookie } })).body).authenticated).toBe(false);
+    expect((await app.inject({
+      method: 'POST',
+      url: '/api/patient/sessions/book',
+      cookies: { patient_session: deleteCookie },
+      payload: { startUtc: getNextWorkingSlotUtc(6).toISOString(), durationMin: 60 },
+    })).statusCode).toBe(401);
   });
 });

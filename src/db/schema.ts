@@ -73,6 +73,13 @@ export const clientsTable = sqliteTable('clients', {
   ...timestamps,
 });
 
+export const patientSessionsTable = sqliteTable('patient_sessions', {
+  id: text('id').primaryKey(),
+  clientId: integer('client_id').notNull().references(() => clientsTable.id, { onDelete: 'cascade' }),
+  expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull(),
+  ...timestamps,
+});
+
 export const accountRequestsTable = sqliteTable('account_requests', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   clientId: integer('client_id').notNull().references(() => clientsTable.id, { onDelete: 'cascade' }),

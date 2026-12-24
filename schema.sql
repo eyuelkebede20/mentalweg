@@ -72,6 +72,13 @@ CREATE TABLE clients (
     created_at INTEGER DEFAULT (strftime('%s', 'now')) NOT NULL
   );
 
+CREATE TABLE patient_sessions (
+    id TEXT PRIMARY KEY NOT NULL,
+    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER DEFAULT (strftime('%s', 'now')) NOT NULL
+  );
+
 CREATE TABLE account_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
     client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,

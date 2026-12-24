@@ -21,7 +21,7 @@ import { gregorianMonth, ethiopianMonth, groupByMonth } from '../utils/calendarM
 import { sanitizeText, sanitizeEmail, normalizeEthiopianPhone, calculatePaymentTiming } from '../utils/sanitize';
 import { sendEmail, sendPatientApprovalEmail, buildPatientSetPasswordEmail } from '../services/email.service';
 import { verifyReceipt } from '../services/verifier.service';
-import { requireAdmin, generateResetToken } from '../services/auth.service';
+import { requireAdmin, generateResetToken, revokeAllPatientSessions } from '../services/auth.service';
 import { materializeSeries } from '../services/series.service';
 import { sendAppointmentConfirmation } from '../services/appointmentEmail.service';
 import { getVapidPublicKey, saveSubscription, removeSubscription, countSubscriptions, sendPushNotification } from '../services/notification.service';
@@ -734,9 +734,13 @@ export async function adminRoutes(app: FastifyInstance) {
     const params = paramsSchema.safeParse(req.params);
     if (!params.success) return reply.status(400).send({ error: 'Invalid ID' });
 
-    const [updated] = db.update(clientsTable).set({
-      approvalStatus: 'rejected',
-    }).where(eq(clientsTable.id, params.data.id)).returning().all();
+    const updated = db.transaction((tx) => {
+      const [u] = tx.update(clientsTable).set({
+        approvalStatus: 'rejected',
+      }).where(eq(clientsTable.id, params.data.id)).returning().all();
+      revokeAllPatientSessions(params.data.id, tx);
+      return u;
+    });
 
     logAudit('admin', 'reject_patient', 'client', params.data.id);
     return { success: true, client: sanitizeClientForAdmin(updated) };
@@ -1628,24 +1632,28 @@ export async function adminRoutes(app: FastifyInstance) {
     const params = paramsSchema.safeParse(req.params);
     if (!params.success) return reply.status(400).send({ error: 'Invalid client ID' });
 
-    db.update(clientsTable)
-      .set({
-        displayName: 'Deleted Client',
-        phoneE164: `DELETED_${params.data.id}_${Date.now()}`,
-        email: null,
-        note: null,
-        guardianName: null,
-        bookingToken: null,
-        passwordHash: null,
-        googleId: null,
-        resetToken: null,
-        resetTokenExpiresAt: null,
-        deletedAt: new Date(),
-      })
-      .where(eq(clientsTable.id, params.data.id))
-      .run();
+    db.transaction((tx) => {
+      tx.update(clientsTable)
+        .set({
+          displayName: 'Deleted Client',
+          phoneE164: `DELETED_${params.data.id}_${Date.now()}`,
+          email: null,
+          note: null,
+          guardianName: null,
+          bookingToken: null,
+          passwordHash: null,
+          googleId: null,
+          resetToken: null,
+          resetTokenExpiresAt: null,
+          deletedAt: new Date(),
+        })
+        .where(eq(clientsTable.id, params.data.id))
+        .run();
 
-    db.delete(accountRequestsTable).where(eq(accountRequestsTable.clientId, params.data.id)).run();
+      revokeAllPatientSessions(params.data.id, tx);
+      tx.delete(accountRequestsTable).where(eq(accountRequestsTable.clientId, params.data.id)).run();
+    });
+
     logAudit('admin', 'delete_client', 'client', params.data.id);
     return { success: true, message: 'Client anonymized and deleted' };
   });

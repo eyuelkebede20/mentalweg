@@ -4,7 +4,18 @@ import { z } from 'zod';
 import { db } from '../db';
 import { accountRequestsTable, clientsTable, sessionsTable } from '../db/schema';
 import { eq, and, gte, inArray, isNull, gt, sql } from 'drizzle-orm';
-import { hashPassword, verifyPassword, generateResetToken, shouldUseSecureCookie } from '../services/auth.service';
+import {
+  hashPassword,
+  verifyPassword,
+  generateResetToken,
+  shouldUseSecureCookie,
+  createPatientSession,
+  revokePatientSession,
+  revokeAllPatientSessions,
+  getPatientSessionIdFromRequest,
+  getPatientFromRequest,
+  type AuthenticatedPatient,
+} from '../services/auth.service';
 import { sendPatientPasswordResetEmail } from '../services/email.service';
 import { getSettings } from '../services/settings.service';
 import { interpolateSiteTokens } from '../utils/siteTokens';
@@ -16,16 +27,8 @@ import { createRateLimitHook } from '../utils/rateLimit';
 import { env } from '../env';
 import crypto from 'crypto';
 
-export function getPatientFromSession(req: any): { clientId: number; email: string } | null {
-  const cookie = req.cookies?.patient_session;
-  if (!cookie) return null;
-  const unsigned = req.unsignCookie(cookie);
-  if (!unsigned.valid || !unsigned.value) return null;
-  try {
-    return JSON.parse(unsigned.value);
-  } catch {
-    return null;
-  }
+export function getPatientFromSession(req: any): AuthenticatedPatient | null {
+  return getPatientFromRequest(req);
 }
 
 async function verifyGoogleCredential(credential: string) {
@@ -225,8 +228,8 @@ export async function patientRoutes(app: FastifyInstance) {
       return reply.status(401).send({ error: 'Invalid email or password.' });
     }
 
-    const cookiePayload = JSON.stringify({ clientId: client.id, email: client.email });
-    reply.setCookie('patient_session', cookiePayload, {
+    const sessionId = createPatientSession(client.id);
+    reply.setCookie('patient_session', sessionId, {
       path: '/',
       httpOnly: true,
       secure: shouldUseSecureCookie(req),
@@ -354,8 +357,8 @@ export async function patientRoutes(app: FastifyInstance) {
       return reply.status(403).send({ error: 'Account access is not active.' });
     }
 
-    const cookiePayload = JSON.stringify({ clientId: client.id, email: client.email });
-    reply.setCookie('patient_session', cookiePayload, {
+    const sessionId = createPatientSession(client.id);
+    reply.setCookie('patient_session', sessionId, {
       path: '/',
       httpOnly: true,
       secure: shouldUseSecureCookie(req),
@@ -447,11 +450,15 @@ export async function patientRoutes(app: FastifyInstance) {
 
     const newHash = await hashPassword(newPassword);
 
-    db.update(clientsTable).set({
-      passwordHash: newHash,
-      resetToken: null,
-      resetTokenExpiresAt: null,
-    }).where(eq(clientsTable.id, client.id)).run();
+    db.transaction((tx) => {
+      tx.update(clientsTable).set({
+        passwordHash: newHash,
+        resetToken: null,
+        resetTokenExpiresAt: null,
+      }).where(eq(clientsTable.id, client.id)).run();
+
+      revokeAllPatientSessions(client.id, tx);
+    });
 
     return {
       success: true,
@@ -466,13 +473,7 @@ export async function patientRoutes(app: FastifyInstance) {
       return reply.send({ authenticated: false });
     }
 
-    const client = db.select().from(clientsTable).where(
-      and(eq(clientsTable.id, session.clientId), isNull(clientsTable.deletedAt))
-    ).all()[0];
-
-    if (!client || client.approvalStatus !== 'approved') {
-      return reply.send({ authenticated: false });
-    }
+    const client = session.client;
 
     return {
       authenticated: true,
@@ -491,6 +492,10 @@ export async function patientRoutes(app: FastifyInstance) {
 
   // 7. Logout
   app.post('/api/patient/logout', async (req, reply) => {
+    const sessionId = getPatientSessionIdFromRequest(req);
+    if (sessionId) {
+      revokePatientSession(sessionId);
+    }
     reply.clearCookie('patient_session', { path: '/' });
     return { success: true };
   });
@@ -502,13 +507,7 @@ export async function patientRoutes(app: FastifyInstance) {
       return reply.status(401).send({ error: 'Authentication required. Please log in.' });
     }
 
-    const client = db.select().from(clientsTable).where(
-      and(eq(clientsTable.id, session.clientId), isNull(clientsTable.deletedAt))
-    ).all()[0];
-
-    if (!client || client.approvalStatus !== 'approved') {
-      return reply.status(401).send({ error: 'Patient account not found.' });
-    }
+    const client = session.client;
 
     const settings = await getSettings();
     const now = new Date();
@@ -595,11 +594,9 @@ export async function patientRoutes(app: FastifyInstance) {
       return reply.status(401).send({ error: 'Please log in to book a session.' });
     }
 
-    const client = db.select().from(clientsTable).where(
-      and(eq(clientsTable.id, sessionAuth.clientId), isNull(clientsTable.deletedAt))
-    ).all()[0];
+    const client = sessionAuth.client;
 
-    if (!client || client.approvalStatus !== 'approved' || !client.isVerified) {
+    if (!client.isVerified) {
       return reply.status(403).send({ error: 'Only approved verified patient accounts can book sessions directly.' });
     }
 
