@@ -92,6 +92,7 @@ export async function publicRoutes(app: FastifyInstance) {
       allowClientCancellation: settings.allowClientCancellation,
       cancellationPolicyText: settings.cancellationPolicyText,
       consentText: settings.consentText,
+      lateNoticeHours: settings.lateNoticeHours,
       consentVersion: settings.consentVersion,
       siteContent: settings.siteContent,
     };

@@ -6443,3 +6443,14 @@ html:has(.landing-viewport-wrap) {
 }
 
 
+
+/* Booking: consent, hold countdown, partial payment, terms */
+.consent-row { display: flex; gap: 0.6rem; align-items: flex-start; cursor: pointer; grid-column: 1 / -1; }
+.consent-row input { width: 1.15rem; height: 1.15rem; margin-top: 0.15rem; flex-shrink: 0; }
+.consent-link { background: none; border: 0; padding: 0; font: inherit; color: var(--acc); text-decoration: underline; cursor: pointer; }
+.duration-choice { display: flex; gap: 0.6rem; flex-wrap: wrap; justify-content: center; margin: 0 0 1rem; }
+.duration-choice button { min-height: 44px; }
+.hold-countdown, .partial-payment-note { display: flex; gap: 0.5rem; align-items: center; justify-content: center; padding: 0.75rem 1rem; margin-bottom: 1rem; border-radius: 10px; border: 1px solid var(--acc); }
+.terms-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 1rem; background: rgba(0, 0, 0, 0.55); }
+.terms-dialog { background: var(--sand-50, #fbfaf8); color: var(--forest-900, #14241e); border-radius: 12px; padding: 1.25rem; max-width: 480px; max-height: 85vh; overflow-y: auto; }
+[data-theme="dark"] .terms-dialog { background: #16231e; color: #eef2f0; }

@@ -23,6 +23,22 @@ const VALID_PNG_BASE64 =
 describe('Audit Security & Correctness Regression Suite', () => {
   let app: any;
 
+  // Hold the slot, then submit the proof. Returns the hold response if holding fails.
+  async function book({ provider, reference, screenshotBase64, ...details }: Record<string, any>) {
+    const held = await app.inject({
+      method: 'POST',
+      url: '/api/public/holds',
+      payload: { ...details, consentAccepted: true, feeNonRefundableAccepted: true },
+    });
+    if (held.statusCode !== 200) return held;
+    const { sessionId, holdSecret } = JSON.parse(held.body);
+    return app.inject({
+      method: 'POST',
+      url: `/api/public/booking/${sessionId}/payment`,
+      payload: { holdSecret, provider: provider.toLowerCase(), reference, screenshotBase64 },
+    });
+  }
+
   beforeAll(async () => {
     app = await buildApp();
     await app.ready();
@@ -183,48 +199,35 @@ describe('Audit Security & Correctness Regression Suite', () => {
     while (sunday.getUTCDay() !== 0) sunday.setUTCDate(sunday.getUTCDate() + 1);
     sunday.setUTCHours(0, 0, 0, 0);
 
-    const badSlotRes = await app.inject({
-      method: 'POST',
-      url: '/api/public/booking',
-      payload: {
+    const badSlotRes = await book({
         clientName: 'Bad Slot',
         clientPhone: '0911000010',
         startUtc: sunday.toISOString(),
         provider: 'telebirr',
         reference: 'TEST-BADSLOT-1',
-      },
     });
     expect(badSlotRes.statusCode).toBe(400);
 
     // 2. Valid booking succeeds and returns holdSecret
-    const goodRes = await app.inject({
-      method: 'POST',
-      url: '/api/public/booking',
-      payload: {
+    const goodRes = await book({
         clientName: 'Good Client',
         clientPhone: '0911000011',
         startUtc: validSlot.toISOString(),
         provider: 'telebirr',
         reference: 'TEST-REPLAY-1',
-      },
     });
     expect(goodRes.statusCode).toBe(200);
     const goodBody = JSON.parse(goodRes.body);
     expect(goodBody.status).toBe('confirmed');
-    expect(goodBody.holdSecret).toBeTruthy();
 
     // 3. Replay with uppercase provider string ("TELEBIRR") must be blocked
     const nextSlot = getNextWorkingSlotUtc(5);
-    const replayRes = await app.inject({
-      method: 'POST',
-      url: '/api/public/booking',
-      payload: {
+    const replayRes = await book({
         clientName: 'Replay Client',
         clientPhone: '0911000012',
         startUtc: nextSlot.toISOString(),
         provider: 'TELEBIRR',
         reference: 'TEST-REPLAY-1',
-      },
     });
     expect(replayRes.statusCode).toBe(400);
 
@@ -233,13 +236,13 @@ describe('Audit Security & Correctness Regression Suite', () => {
       method: 'POST',
       url: `/api/public/booking/${goodBody.sessionId}/payment`,
       payload: {
-        holdSecret: goodBody.holdSecret,
+        holdSecret: 'not-the-real-hold-secret',
         provider: 'telebirr',
         reference: 'TEST-TAMPER-2',
         screenshotBase64: VALID_PNG_BASE64,
       },
     });
-    expect(tamperRes.statusCode).toBe(400);
+    expect(tamperRes.statusCode).toBe(403);
   });
 
   it('rejects .html uploads and keeps receipt screenshots private behind admin auth', async () => {
@@ -259,35 +262,27 @@ describe('Audit Security & Correctness Regression Suite', () => {
 
     // 2. Public booking rejects disguised data:image/html
     const validSlot = getNextWorkingSlotUtc(4);
-    const badImgBooking = await app.inject({
-      method: 'POST',
-      url: '/api/public/booking',
-      payload: {
+    const badImgBooking = await book({
         clientName: 'XSS Attempt',
         clientPhone: '0911000020',
         startUtc: validSlot.toISOString(),
         provider: 'telebirr',
         reference: 'UNVERIFIED-XSS-1',
         screenshotBase64: `data:image/html;base64,${Buffer.from('<html>xss</html>').toString('base64')}`,
-      },
     });
     expect(badImgBooking.statusCode).toBe(400);
 
     // 3. Valid PNG receipt stored in private-receipts, inaccessible unauthenticated, accessible to admin
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('verifier offline'));
     try {
-      const reviewRes = await app.inject({
-        method: 'POST',
-        url: '/api/public/booking',
-        payload: {
+      const reviewRes = await book({
           clientName: 'Receipt User',
           clientPhone: '0911000021',
-          startUtc: validSlot.toISOString(),
+          startUtc: getNextWorkingSlotUtc(5).toISOString(),
           provider: 'telebirr',
           reference: 'REAL-OFFLINE-9988',
           screenshotBase64: VALID_PNG_BASE64,
-        },
-      });
+    });
       expect(reviewRes.statusCode).toBe(200);
       const reviewBody = JSON.parse(reviewRes.body);
       expect(reviewBody.status).toBe('needs_review');

@@ -1,7 +1,7 @@
-import { useState } from 'react';
-import { ShieldCheck, Upload, X, Copy, Check, AlertCircle, ArrowLeft, CreditCard } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ShieldCheck, Upload, X, Copy, Check, AlertCircle, ArrowLeft, CreditCard, Clock } from 'lucide-react';
 import { type TimeConvention, formatTimeSlot } from '../utils/ethiopianTime';
-import { formatProviderLabels } from '../../../src/utils/siteTokens';
+import { clearPendingHold, loadPendingHold, savePendingHold, type PendingHold } from '../utils/pendingHold';
 
 interface PaymentAccount {
   id: string;
@@ -19,14 +19,20 @@ interface Props {
   practitionerName?: string;
   subtitleText?: string;
   privacyNote?: string;
+  consentText?: string;
+  cancellationPolicyText?: string;
+  locationText?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  lateNoticeHours?: number;
   onSuccess: (bookingResult: any) => void;
   onBack: () => void;
   onOpenConventionModal?: () => void;
 }
 
-// Client-side sanitization helper
-function clientSanitize(val: string): string {
-  return val.replace(/<[^>]*>/g, '').replace(/[\0"']/g, '').trim();
+function formatCountdown(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
 export default function BookingPaymentForm({
@@ -37,6 +43,12 @@ export default function BookingPaymentForm({
   practitionerName,
   subtitleText,
   privacyNote,
+  consentText,
+  cancellationPolicyText,
+  locationText,
+  contactPhone,
+  contactEmail,
+  lateNoticeHours = 3,
   onSuccess,
   onBack,
   onOpenConventionModal,
@@ -44,9 +56,18 @@ export default function BookingPaymentForm({
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
-  
-  // Selected payment account provider
-  const [provider, setProvider] = useState<string>(paymentAccounts[0]?.provider || 'telebirr');
+  const [isMinor, setIsMinor] = useState(false);
+  const [guardianName, setGuardianName] = useState('');
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [feeAccepted, setFeeAccepted] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
+
+  const [hold, setHold] = useState<PendingHold | null>(() => loadPendingHold(slot.startUtc));
+  const [now, setNow] = useState(() => Date.now());
+  const [paidCents, setPaidCents] = useState(0);
+  const [remainingCents, setRemainingCents] = useState<number | null>(null);
+
+  const [provider, setProvider] = useState('');
   const [reference, setReference] = useState('');
   const [screenshotBase64, setScreenshotBase64] = useState<string | null>(null);
   const [previewName, setPreviewName] = useState<string | null>(null);
@@ -56,6 +77,54 @@ export default function BookingPaymentForm({
   const [error, setError] = useState<string | null>(null);
 
   const currentAccount = paymentAccounts.find(a => a.provider === provider) || paymentAccounts[0];
+  const msLeft = hold ? new Date(hold.holdExpiresAt).getTime() - now : 0;
+  const expired = Boolean(hold) && msLeft <= 0;
+
+  useEffect(() => {
+    if (!hold) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [hold]);
+
+  // After returning from a banking app, ask the server where this hold stands.
+  useEffect(() => {
+    if (!hold) return;
+    fetch(`/api/public/holds/${hold.sessionId}`, { headers: { 'x-hold-secret': hold.holdSecret } })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (!data) return;
+        if (data.status === 'confirmed' || data.status === 'needs_review') {
+          finish({ sessionId: hold.sessionId, clientPublicId: hold.clientPublicId, status: data.status });
+          return;
+        }
+        setPaidCents(data.amountPaidCents);
+        if (data.amountPaidCents > 0) setRemainingCents(data.remainingCents);
+      })
+      .catch(() => {});
+    // Only when a different hold is loaded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hold?.sessionId]);
+
+  const finish = (result: any) => {
+    clearPendingHold();
+    onSuccess({
+      ...result,
+      clientName: hold?.clientName || name.trim(),
+      clientPhone: hold?.clientPhone || phone.trim(),
+      slotStartUtc: slot.startUtc,
+      feeEtb: hold?.feeEtb ?? feeEtb,
+    });
+  };
+
+  const chooseAnotherTime = () => {
+    clearPendingHold();
+    onBack();
+  };
+
+  const showError = (message: string) => {
+    setError(message);
+    window.scrollTo({ top: 100, behavior: 'smooth' });
+  };
 
   const handleCopyAccount = () => {
     if (currentAccount?.accountNumber) {
@@ -129,98 +198,122 @@ export default function BookingPaymentForm({
     img.src = objectUrl;
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleHold = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
     setError(null);
 
-    // Sanitize all inputs
-    const cleanName = clientSanitize(name);
-    const cleanPhone = clientSanitize(phone);
-    const cleanEmail = email ? clientSanitize(email) : undefined;
-    const cleanReference = clientSanitize(reference);
-
-    if (!cleanName) {
-      setError('Preferred Name is required.');
+    const digits = phone.replace(/[\s\-().]/g, '');
+    if (!/^(\+251|00251|251|0)?[97]\d{8}$/.test(digits)) {
+      showError('Please enter a valid Ethiopian mobile number (e.g. 09XXXXXXXX or 07XXXXXXXX).');
       return;
     }
-    if (!cleanPhone) {
-      setError('Phone number is required.');
+    if (isMinor && !guardianName.trim()) {
+      showError('Please enter the parent or guardian name.');
       return;
     }
-    if (!cleanReference) {
-      setError('Transaction Reference number is required.');
-      return;
-    }
-
-    // Phone format check
-    const digitsOnly = cleanPhone.replace(/[\s\-\(\)\.]/g, '');
-    if (!/^(\+251|00251|251|0)?[97]\d{8}$/.test(digitsOnly)) {
-      setError('Please enter a valid Ethiopian mobile number (e.g. 09XXXXXXXX or 07XXXXXXXX).');
+    if (!termsAccepted || !feeAccepted) {
+      showError('Please tick both boxes to continue.');
       return;
     }
 
     setSubmitting(true);
-
     try {
-      const res = await fetch('/api/public/booking', {
+      const res = await fetch('/api/public/holds', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          clientName: cleanName,
-          clientPhone: cleanPhone,
-          clientEmail: cleanEmail,
+          clientName: name.trim(),
+          clientPhone: phone.trim(),
+          clientEmail: email.trim() || undefined,
+          guardianName: isMinor ? guardianName.trim() : undefined,
           startUtc: slot.startUtc,
-          provider,
-          reference: cleanReference,
-          screenshotBase64: screenshotBase64 || undefined,
-        })
+          durationMin: slot.durationMin,
+          consentAccepted: true,
+          feeNonRefundableAccepted: true,
+        }),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.error || 'This time could not be held. Please try another.');
 
-      let data: any = {};
-      try {
-        data = await res.json();
-      } catch {
-        const text = await res.text().catch(() => '');
-        throw new Error(text || `Booking request failed with status ${res.status}`);
-      }
-
-      if (!res.ok || !data.success) {
-        const errMsg = data.error || data.message || `Booking request failed (${res.status})`;
-        throw new Error(errMsg);
-      }
-
-      onSuccess({
-        ...data,
-        clientName: cleanName,
-        clientPhone: cleanPhone,
-        slotStartUtc: slot.startUtc,
-        feeEtb,
-      });
+      const next: PendingHold = {
+        sessionId: data.sessionId,
+        holdSecret: data.holdSecret,
+        holdExpiresAt: data.holdExpiresAt,
+        clientPublicId: data.clientPublicId,
+        clientName: name.trim(),
+        clientPhone: phone.trim(),
+        feeEtb: data.feeEtb,
+        startUtc: slot.startUtc,
+        durationMin: slot.durationMin,
+      };
+      savePendingHold(next);
+      setNow(Date.now());
+      setHold(next);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err: any) {
-      setError(err.message || 'An error occurred while confirming your booking.');
-      window.scrollTo({ top: 100, behavior: 'smooth' });
+      showError(err.message);
     } finally {
       setSubmitting(false);
     }
   };
 
-  const formattedTime = formatTimeSlot(slot.startUtc, timeConvention, slot.durationMin || 60);
-  const providerLabels = formatProviderLabels(paymentAccounts);
+  const handleProof = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submitting || !hold) return;
+    setError(null);
+    if (!reference.trim()) {
+      showError('Please enter the transaction reference.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch(`/api/public/booking/${hold.sessionId}/payment`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          holdSecret: hold.holdSecret,
+          provider: currentAccount?.provider,
+          reference: reference.trim(),
+          screenshotBase64: screenshotBase64 || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.error || 'The payment could not be checked. Please try again.');
+
+      if (data.status === 'awaiting_payment') {
+        setPaidCents(data.amountPaidCents);
+        setRemainingCents(data.remainingCents);
+        setReference('');
+        setScreenshotBase64(null);
+        setPreviewName(null);
+        return;
+      }
+      finish(data);
+    } catch (err: any) {
+      showError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const formattedTime = formatTimeSlot(slot.startUtc, timeConvention, slot.durationMin);
   const contactOwner = (practitionerName || '').trim() || 'the practice';
+  const fee = hold?.feeEtb ?? feeEtb;
+  const hoursAway = (new Date(slot.startUtc).getTime() - now) / 3600000;
+  const unavailable = !hold && paymentAccounts.length === 0;
 
   return (
     <div className="booking-step-container">
       <div className="step-header">
-        <button type="button" className="text-back-button" onClick={onBack}>
+        <button type="button" className="text-back-button" onClick={chooseAnotherTime}>
           <ArrowLeft className="w-4 h-4" />
-          <span>Back to Slot Selector</span>
+          <span>Choose another time</span>
         </button>
         <span className="step-badge">Step 3 of 3</span>
-        <h2>Booking & Payment Instructions</h2>
-        <p className="step-subtitle">
-          {subtitleText || 'Please review your session schedule, transfer the specified scheduling fee to the practice account, and provide your details below.'}
-        </p>
+        <h2>{hold ? 'Pay the scheduling fee' : 'Your details'}</h2>
+        {subtitleText && <p className="step-subtitle">{subtitleText}</p>}
       </div>
 
       {/* Selected Session Summary Card */}
@@ -243,45 +336,131 @@ export default function BookingPaymentForm({
             {new Date(slot.startUtc).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
           </h4>
           <p className="summary-time">{formattedTime.primary}</p>
-          <span className="summary-secondary">{formattedTime.secondary} · 1 Hour In-Person</span>
+          <span className="summary-secondary">{formattedTime.secondary} · {slot.durationMin} minutes, in person</span>
         </div>
         <div className="summary-right">
-          <span className="fee-label">Specified Scheduling Fee</span>
-          <span className="fee-amount">ETB {feeEtb}</span>
-          <span className="fee-note">Credited towards full session balance</span>
+          <span className="fee-label">Scheduling Fee</span>
+          <span className="fee-amount">ETB {fee}</span>
+          <span className="fee-note">Non-refundable</span>
         </div>
       </div>
 
+      {hoursAway <= lateNoticeHours && !expired && (
+        <div className="form-alert-error" role="note">
+          <Clock className="w-5 h-5 flex-shrink-0" />
+          <span>
+            This appointment starts soon, at {formattedTime.primary}.{locationText ? ` Address: ${locationText}.` : ''} Only book if you can arrive on time. The fee is non-refundable.
+          </span>
+        </div>
+      )}
+
       {error && (
-        <div className="form-alert-error">
+        <div className="form-alert-error" role="alert">
           <AlertCircle className="w-5 h-5 flex-shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
-      {/* Payment Instructions & Account Details */}
-      <div className="payment-instructions-card">
-        <div className="instruction-header">
-          <CreditCard className="w-5 h-5 text-emerald" />
-          <h3>Send Payment to Specified Account</h3>
+      {unavailable ? (
+        <div className="booking-form-card">
+          <h3>Online booking is not available right now</h3>
+          <p className="form-subtext">
+            Please contact {contactOwner}{contactPhone ? ` on ${contactPhone}` : ''}{contactEmail ? ` or at ${contactEmail}` : ''}.
+          </p>
         </div>
-        <p className="instruction-text">
-          {paymentAccounts.length > 0 ? (
-            <>
-              Transfer exactly <strong>ETB {feeEtb}</strong> to the receiving account{providerLabels ? ` using ${providerLabels}` : ''}:
-            </>
-          ) : (
-            <>Online receiving accounts are not configured yet. Please contact {contactOwner} or submit a receipt screenshot for manual review.</>
-          )}
-        </p>
+      ) : !hold ? (
+        <form onSubmit={handleHold} className="booking-form-card">
+          <div className="form-grid">
+            <div className="form-group">
+              <label htmlFor="pref-name">Preferred Name <span className="req">*</span></label>
+              <input id="pref-name" type="text" required autoComplete="name" placeholder="Full name" value={name} onChange={e => setName(e.target.value)} maxLength={80} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="phone-num">Phone Number <span className="req">*</span></label>
+              <input id="phone-num" type="tel" required autoComplete="tel" placeholder="09XXXXXXXX or +2519XXXXXXXX" value={phone} onChange={e => setPhone(e.target.value)} maxLength={20} />
+            </div>
+            <div className="form-group full-width">
+              <label htmlFor="email-addr">Email Address <span className="opt">(Optional)</span></label>
+              <input id="email-addr" type="email" autoComplete="email" placeholder="e.g. yourname@example.com" value={email} onChange={e => setEmail(e.target.value)} maxLength={120} />
+              <span className="field-hint">For the confirmation and calendar invite.</span>
+            </div>
 
+            <label className="consent-row full-width">
+              <input type="checkbox" checked={isMinor} onChange={e => setIsMinor(e.target.checked)} />
+              <span>I am booking for someone under 18</span>
+            </label>
+            {isMinor && (
+              <div className="form-group full-width">
+                <label htmlFor="guardian-name">Parent or Guardian Name <span className="req">*</span></label>
+                <input id="guardian-name" type="text" required value={guardianName} onChange={e => setGuardianName(e.target.value)} maxLength={100} />
+              </div>
+            )}
+
+            <label className="consent-row full-width">
+              <input type="checkbox" required checked={termsAccepted} onChange={e => setTermsAccepted(e.target.checked)} />
+              <span>
+                I accept the{' '}
+                <button type="button" className="consent-link" onClick={() => setTermsOpen(true)}>terms</button>
+              </span>
+            </label>
+            <label className="consent-row full-width">
+              <input type="checkbox" required checked={feeAccepted} onChange={e => setFeeAccepted(e.target.checked)} />
+              <span>I understand the scheduling fee is non-refundable</span>
+            </label>
+          </div>
+
+          {privacyNote && (
+            <div className="security-guarantee-note">
+              <ShieldCheck className="w-5 h-5 text-emerald flex-shrink-0" />
+              <span>{privacyNote}</span>
+            </div>
+          )}
+
+          <div className="form-actions-row">
+            <button type="button" className="btn-secondary" onClick={onBack} disabled={submitting}>Back</button>
+            <button type="submit" className="btn-primary" disabled={submitting}>
+              {submitting ? 'Holding your time...' : 'Hold this time and pay'}
+            </button>
+          </div>
+        </form>
+      ) : expired ? (
+        <div className="booking-form-card">
+          <h3>Your hold has expired</h3>
+          <p className="form-subtext">
+            The time was released. If you already paid, keep your reference and contact {contactOwner}. Otherwise please choose a time again.
+          </p>
+          <div className="form-actions-row">
+            <button type="button" className="btn-primary" onClick={chooseAnotherTime}>Choose a new time</button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="hold-countdown" role="timer">
+            <Clock className="w-4 h-4" />
+            <span>Time held for you: <strong>{formatCountdown(msLeft)}</strong></span>
+          </div>
+
+          {remainingCents !== null && remainingCents > 0 && (
+            <div className="partial-payment-note" role="status">
+              You have paid ETB {paidCents / 100} of ETB {fee}. Send the remaining <strong>ETB {remainingCents / 100}</strong> and enter that reference below.
+            </div>
+          )}
+
+          <div className="payment-instructions-card">
+            <div className="instruction-header">
+              <CreditCard className="w-5 h-5 text-emerald" />
+              <h3>Send the payment</h3>
+            </div>
+            <p className="instruction-text">
+              Transfer <strong>ETB {remainingCents ? remainingCents / 100 : fee}</strong> to this account, then enter the reference you receive.
+            </p>
         {paymentAccounts.length > 1 && (
           <div className="provider-select-row">
             {paymentAccounts.map(acc => (
               <button
                 key={acc.id}
                 type="button"
-                className={`provider-tab-btn ${provider === acc.provider ? 'active' : ''}`}
+                className={`provider-tab-btn ${currentAccount?.provider === acc.provider ? 'active' : ''}`}
                 onClick={() => setProvider(acc.provider)}
               >
                 {acc.provider.toUpperCase()}
@@ -320,78 +499,15 @@ export default function BookingPaymentForm({
             )}
           </div>
         )}
-      </div>
-
-      {/* Intake & Payment Proof Form */}
-      <form onSubmit={handleSubmit} className="booking-form-card">
-        <h3>Client Intake & Payment Verification</h3>
-        <p className="form-subtext">
-          Please input your preferred display name and phone number so {contactOwner} can contact you.
-        </p>
-
-        <div className="form-grid">
-          <div className="form-group">
-            <label htmlFor="pref-name">
-              Preferred Name <span className="req">*</span>
-            </label>
-            <input
-              id="pref-name"
-              type="text"
-              required
-              placeholder="Full name"
-              value={name}
-              onChange={e => setName(e.target.value)}
-              maxLength={80}
-            />
-            <span className="field-hint">The name you would like to be addressed by.</span>
           </div>
 
-          <div className="form-group">
-            <label htmlFor="phone-num">
-              Phone Number <span className="req">*</span>
-            </label>
-            <input
-              id="phone-num"
-              type="tel"
-              required
-              placeholder="09XXXXXXXX or +2519XXXXXXXX"
-              value={phone}
-              onChange={e => setPhone(e.target.value)}
-              maxLength={20}
-            />
-            <span className="field-hint">Mobile number for appointment confirmation.</span>
-          </div>
-
-          <div className="form-group full-width">
-            <label htmlFor="email-addr">
-              Email Address <span className="opt">(Optional)</span>
-            </label>
-            <input
-              id="email-addr"
-              type="email"
-              placeholder="e.g. yourname@example.com"
-              value={email}
-              onChange={e => setEmail(e.target.value)}
-              maxLength={120}
-            />
-            <span className="field-hint">For receiving calendar invite (.ics) and confirmation copy.</span>
-          </div>
-
-          <div className="form-group full-width">
-            <label htmlFor="trans-ref">
-              Transaction Reference / Number <span className="req">*</span>
-            </label>
-            <input
-              id="trans-ref"
-              type="text"
-              required
-              placeholder="e.g. FT262908... or Telebirr Trans ID"
-              value={reference}
-              onChange={e => setReference(e.target.value)}
-              maxLength={100}
-            />
-            <span className="field-hint">The reference number received in your bank or Telebirr SMS.</span>
-          </div>
+          <form onSubmit={handleProof} className="booking-form-card">
+            <div className="form-grid">
+              <div className="form-group full-width">
+                <label htmlFor="trans-ref">Transaction Reference <span className="req">*</span></label>
+                <input id="trans-ref" type="text" required value={reference} onChange={e => setReference(e.target.value)} maxLength={100} />
+                <span className="field-hint">The reference number in your bank or Telebirr message.</span>
+              </div>
 
           {/* QR / Receipt Screenshot Upload */}
           <div className="form-group full-width">
@@ -432,24 +548,31 @@ export default function BookingPaymentForm({
               </div>
             )}
           </div>
-        </div>
+            </div>
 
-        <div className="security-guarantee-note">
-          <ShieldCheck className="w-5 h-5 text-emerald flex-shrink-0" />
-          <span>
-            {privacyNote || `Strict Confidentiality: All inputs are used solely by ${contactOwner} for scheduling purposes. No health notes or diagnoses are recorded.`}
-          </span>
-        </div>
+            <div className="form-actions-row">
+              <button type="submit" className="btn-primary" disabled={submitting}>
+                {submitting ? 'Checking payment...' : 'Check payment'}
+              </button>
+            </div>
+          </form>
+        </>
+      )}
 
-        <div className="form-actions-row">
-          <button type="button" className="btn-secondary" onClick={onBack} disabled={submitting}>
-            Back
-          </button>
-          <button type="submit" className="btn-primary" disabled={submitting}>
-            {submitting ? 'Verifying & Reserving...' : 'Submit & Confirm Booking'}
-          </button>
+      {termsOpen && (
+        <div className="terms-overlay" role="dialog" aria-modal="true" aria-label="Terms" onClick={() => setTermsOpen(false)}>
+          <div className="terms-dialog" onClick={e => e.stopPropagation()}>
+            <h3>Terms</h3>
+            {consentText && <p>{consentText}</p>}
+            {cancellationPolicyText && <p>{cancellationPolicyText}</p>}
+            <p>The scheduling fee is non-refundable.</p>
+            <div className="form-actions-row">
+              <button type="button" className="btn-secondary" onClick={() => setTermsOpen(false)}>Close</button>
+              <button type="button" className="btn-primary" onClick={() => { setTermsAccepted(true); setTermsOpen(false); }}>Accept</button>
+            </div>
+          </div>
         </div>
-      </form>
+      )}
     </div>
   );
 }

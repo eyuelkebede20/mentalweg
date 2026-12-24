@@ -203,6 +203,7 @@ describe('Nightly maintenance, push and backups', () => {
         clientPhone: '0911000777',
         startUtc: new Date(base.getTime() + hoursLater * 3600_000).toISOString(),
         consentAccepted: true,
+        feeNonRefundableAccepted: true,
       },
     });
     expect((await hold(0)).statusCode).toBe(200);

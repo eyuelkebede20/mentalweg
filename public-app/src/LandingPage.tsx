@@ -151,6 +151,9 @@ export interface PracticeConfig {
   shiftEnd?: string;
   workingHours?: Record<string, Array<{ start: string; end: string }>>;
   durationsOffered?: number[];
+  feesByDuration?: Record<number, number>;
+  consentText?: string;
+  lateNoticeHours?: number;
   hourlyRateEtb: number;
   schedulingFeePercent: number;
   feeEtb: number;

@@ -91,7 +91,8 @@ export default function SettingsPage() {
   // Shift & Hours Data
   const [shiftStart, setShiftStart] = useState("09:00");
   const [shiftEnd, setShiftEnd] = useState("17:00");
-  const [sessionDurationMin, setSessionDurationMin] = useState(60);
+  const [durationsOffered, setDurationsOffered] = useState<number[]>([60, 90]);
+  const [lateNoticeHours, setLateNoticeHours] = useState(3);
   const [hourlyRateEtb, setHourlyRateEtb] = useState(0);
   const [schedulingFeePercent, setSchedulingFeePercent] = useState(0);
   const [bufferMin, setBufferMin] = useState(10);
@@ -178,8 +179,9 @@ export default function SettingsPage() {
           if (data.shiftStart) setShiftStart(data.shiftStart);
           if (data.shiftEnd) setShiftEnd(data.shiftEnd);
           if (Array.isArray(data.durationsOffered) && data.durationsOffered.length > 0) {
-            setSessionDurationMin(Number(data.durationsOffered[0]) || 60);
+            setDurationsOffered(data.durationsOffered.map(Number));
           }
+          if (data.lateNoticeHours !== undefined) setLateNoticeHours(data.lateNoticeHours);
           if (data.hourlyRateEtb !== undefined) setHourlyRateEtb(data.hourlyRateEtb);
           if (data.schedulingFeePercent !== undefined) setSchedulingFeePercent(data.schedulingFeePercent);
           if (data.bufferMin !== undefined) setBufferMin(data.bufferMin);
@@ -231,7 +233,8 @@ export default function SettingsPage() {
         siteContent,
         shiftStart,
         shiftEnd,
-        durationsOffered: [Number(sessionDurationMin) || 60],
+        durationsOffered,
+        lateNoticeHours,
         hourlyRateEtb,
         schedulingFeePercent,
         bufferMin,
@@ -995,18 +998,28 @@ export default function SettingsPage() {
               <span style={{ fontSize: '12px', color: 'var(--mut)', marginTop: '4px', display: 'block' }}>Default: 04:00 PM (16:00)</span>
             </div>
 
+            <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
+              <legend className="admin-label">Session lengths offered</legend>
+              {[60, 90].map(d => (
+                <label key={d} style={{ display: 'flex', gap: '8px', alignItems: 'center', minHeight: '32px' }}>
+                  <input
+                    type="checkbox"
+                    checked={durationsOffered.includes(d)}
+                    onChange={e => {
+                      const next = e.target.checked
+                        ? [...durationsOffered, d].sort((a, b) => a - b)
+                        : durationsOffered.filter(x => x !== d);
+                      if (next.length > 0) setDurationsOffered(next);
+                    }}
+                  />
+                  <span>{d} minutes</span>
+                </label>
+              ))}
+            </fieldset>
+
             <div>
-              <label className="admin-label" htmlFor="f-settings-session-duration-minutes">Session Duration (Minutes)</label>
-              <input id="f-settings-session-duration-minutes"
-                type="number"
-                min={15}
-                max={180}
-                step={5}
-                value={sessionDurationMin}
-                onChange={e => setSessionDurationMin(Number(e.target.value) || 60)}
-                className="admin-input"
-              />
-              <span style={{ fontSize: '12px', color: 'var(--mut)', marginTop: '4px', display: 'block' }}>Displayed on landing page & booking slots</span>
+              <label className="admin-label" htmlFor="f-settings-late-notice">Late booking warning (hours before start)</label>
+              <input id="f-settings-late-notice" type="number" min={0} max={72} value={lateNoticeHours} onChange={e => setLateNoticeHours(Number(e.target.value))} className="admin-input" />
             </div>
 
             <div>

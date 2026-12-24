@@ -1,3 +1,4 @@
+import { loadPendingHold } from './utils/pendingHold';
 import { useState, useEffect } from 'react';
 import LandingPage, { type PublicPage, type PracticeConfig } from './LandingPage';
 import TimeConventionPicker from './components/TimeConventionPicker';
@@ -58,7 +59,8 @@ const EMPTY_CONFIG: PracticeConfig = {
 
 export default function App() {
   const [currentPage, setCurrentPage] = useState<PublicPage>(() => getInitialPage());
-  const [step, setStep] = useState<number>(() => getInitialStep());
+  const [step, setStep] = useState<number>(() => (loadPendingHold() ? 3 : getInitialStep()));
+  const [chosenDuration, setChosenDuration] = useState<number | null>(() => loadPendingHold()?.durationMin ?? null);
   const [timeConvention, setTimeConvention] = useState<TimeConvention>(() => getStoredTimeConvention());
   const [isConventionModalOpen, setIsConventionModalOpen] = useState<boolean>(false);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -105,7 +107,10 @@ export default function App() {
     applyPublicAccentPalette(config.accentColor, theme === 'dark');
   }, [config.accentColor, theme]);
 
-  const [selectedSlot, setSelectedSlot] = useState<any | null>(null);
+  const [selectedSlot, setSelectedSlot] = useState<any | null>(() => {
+    const pending = loadPendingHold();
+    return pending ? { startUtc: pending.startUtc, durationMin: pending.durationMin } : null;
+  });
   const [bookingResult, setBookingResult] = useState<any | null>(null);
 
   // Check if viewing a verified client portal link: /m/:token or ?m=:token
@@ -268,7 +273,9 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const primaryDuration = config.durationsOffered?.[0] ?? 60;
+  const durations: number[] = config.durationsOffered?.length ? config.durationsOffered : [60];
+  const primaryDuration = durations.includes(chosenDuration ?? 0) ? chosenDuration! : durations[0];
+  const chosenFee = config.feesByDuration?.[primaryDuration] ?? config.feeEtb ?? 0;
   const tokenValues = {
     practice: config.practiceName,
     practitioner: config.practitionerName,
@@ -276,7 +283,7 @@ export default function App() {
     location: config.locationText,
     duration: primaryDuration,
     rate: config.hourlyRateEtb,
-    fee: config.feeEtb,
+    fee: chosenFee,
     providers: formatProviderLabels(config.paymentAccounts),
   };
 
@@ -528,6 +535,25 @@ export default function App() {
               />
             )}
 
+            {step === 2 && durations.length > 1 && (
+              <div className="duration-choice" role="group" aria-label="Session length">
+                {durations.map(d => (
+                  <button
+                    key={d}
+                    type="button"
+                    className={d === primaryDuration ? 'btn-primary' : 'btn-secondary'}
+                    aria-pressed={d === primaryDuration}
+                    onClick={() => {
+                      setChosenDuration(d);
+                      setSelectedSlot(null);
+                    }}
+                  >
+                    {d} minutes · fee ETB {config.feesByDuration?.[d] ?? chosenFee}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {step === 2 && (
               <CalendarTimelinePicker
                 timeConvention={timeConvention}
@@ -548,7 +574,13 @@ export default function App() {
               <BookingPaymentForm
                 slot={selectedSlot}
                 timeConvention={timeConvention}
-                feeEtb={config.feeEtb ?? 0}
+                feeEtb={chosenFee}
+                consentText={config.consentText}
+                cancellationPolicyText={config.cancellationPolicyText}
+                locationText={config.locationText}
+                contactPhone={config.contactPhone}
+                contactEmail={config.contactEmail}
+                lateNoticeHours={config.lateNoticeHours}
                 paymentAccounts={config.paymentAccounts || []}
                 practitionerName={config.practitionerName}
                 subtitleText={interpolateSiteTokens(config.siteContent?.bookingPaymentSubtitle, tokenValues)}
