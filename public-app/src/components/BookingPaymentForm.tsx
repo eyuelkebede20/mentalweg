@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ShieldCheck, Upload, X, Copy, Check, AlertCircle, ArrowLeft, CreditCard } from 'lucide-react';
 import { type TimeConvention, formatTimeSlot } from '../utils/ethiopianTime';
+import { formatProviderLabels } from '../../../src/utils/siteTokens';
 
 interface PaymentAccount {
   id: string;
@@ -15,6 +16,9 @@ interface Props {
   timeConvention: TimeConvention;
   feeEtb: number;
   paymentAccounts: PaymentAccount[];
+  practitionerName?: string;
+  subtitleText?: string;
+  privacyNote?: string;
   onSuccess: (bookingResult: any) => void;
   onBack: () => void;
   onOpenConventionModal?: () => void;
@@ -30,6 +34,9 @@ export default function BookingPaymentForm({
   timeConvention,
   feeEtb,
   paymentAccounts,
+  practitionerName,
+  subtitleText,
+  privacyNote,
   onSuccess,
   onBack,
   onOpenConventionModal,
@@ -149,7 +156,7 @@ export default function BookingPaymentForm({
     // Phone format check
     const digitsOnly = cleanPhone.replace(/[\s\-\(\)\.]/g, '');
     if (!/^(\+251|00251|251|0)?[97]\d{8}$/.test(digitsOnly)) {
-      setError('Please enter a valid Ethiopian mobile number (e.g. 0911234567 or 0712345678).');
+      setError('Please enter a valid Ethiopian mobile number (e.g. 09XXXXXXXX or 07XXXXXXXX).');
       return;
     }
 
@@ -198,7 +205,9 @@ export default function BookingPaymentForm({
     }
   };
 
-  const formattedTime = formatTimeSlot(slot.startUtc, timeConvention, 60);
+  const formattedTime = formatTimeSlot(slot.startUtc, timeConvention, slot.durationMin || 60);
+  const providerLabels = formatProviderLabels(paymentAccounts);
+  const contactOwner = (practitionerName || '').trim() || 'the practice';
 
   return (
     <div className="booking-step-container">
@@ -210,7 +219,7 @@ export default function BookingPaymentForm({
         <span className="step-badge">Step 3 of 3</span>
         <h2>Booking & Payment Instructions</h2>
         <p className="step-subtitle">
-          Please review your session schedule, transfer the specified scheduling fee to the practice account, and provide your details below.
+          {subtitleText || 'Please review your session schedule, transfer the specified scheduling fee to the practice account, and provide your details below.'}
         </p>
       </div>
 
@@ -257,7 +266,13 @@ export default function BookingPaymentForm({
           <h3>Send Payment to Specified Account</h3>
         </div>
         <p className="instruction-text">
-          Transfer exactly <strong>ETB {feeEtb}</strong> to Dr. Hana’s practice account using Telebirr or CBE Mobile Banking:
+          {paymentAccounts.length > 0 ? (
+            <>
+              Transfer exactly <strong>ETB {feeEtb}</strong> to the receiving account{providerLabels ? ` using ${providerLabels}` : ''}:
+            </>
+          ) : (
+            <>Online receiving accounts are not configured yet. Please contact {contactOwner} or submit a receipt screenshot for manual review.</>
+          )}
         </p>
 
         {paymentAccounts.length > 1 && (
@@ -311,7 +326,7 @@ export default function BookingPaymentForm({
       <form onSubmit={handleSubmit} className="booking-form-card">
         <h3>Client Intake & Payment Verification</h3>
         <p className="form-subtext">
-          Please input your preferred display name and phone number so Dr. Hana's clinic can contact you.
+          Please input your preferred display name and phone number so {contactOwner} can contact you.
         </p>
 
         <div className="form-grid">
@@ -323,7 +338,7 @@ export default function BookingPaymentForm({
               id="pref-name"
               type="text"
               required
-              placeholder="e.g. Selamawit or Dawit"
+              placeholder="Full name"
               value={name}
               onChange={e => setName(e.target.value)}
               maxLength={80}
@@ -339,12 +354,12 @@ export default function BookingPaymentForm({
               id="phone-num"
               type="tel"
               required
-              placeholder="e.g. 0911234567 or +251911234567"
+              placeholder="09XXXXXXXX or +2519XXXXXXXX"
               value={phone}
               onChange={e => setPhone(e.target.value)}
               maxLength={20}
             />
-            <span className="field-hint">Ethiopian mobile number for session confirmation SMS.</span>
+            <span className="field-hint">Mobile number for appointment confirmation.</span>
           </div>
 
           <div className="form-group full-width">
@@ -422,7 +437,7 @@ export default function BookingPaymentForm({
         <div className="security-guarantee-note">
           <ShieldCheck className="w-5 h-5 text-emerald flex-shrink-0" />
           <span>
-            Strict Confidentiality: All inputs are sanitized, encrypted, and accessible solely to Dr. Hana for scheduling purposes. No medical notes or diagnoses are recorded.
+            {privacyNote || `Strict Confidentiality: All inputs are used solely by ${contactOwner} for scheduling purposes. No health notes or diagnoses are recorded.`}
           </span>
         </div>
 

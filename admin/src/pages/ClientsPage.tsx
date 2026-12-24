@@ -1291,7 +1291,7 @@ export default function ClientsPage() {
                 <input id="f-clients-preferred-display-name"
                   type="text"
                   required
-                  placeholder="e.g. Hana Girma"
+                  placeholder="Full name"
                   value={formName}
                   onChange={e => setFormName(e.target.value)}
                   className="admin-input"
@@ -1303,7 +1303,7 @@ export default function ClientsPage() {
                 <input id="f-clients-phone-number"
                   type="tel"
                   required
-                  placeholder="e.g. 0911234567 or +251911234567"
+                  placeholder="09XXXXXXXX or +2519XXXXXXXX"
                   value={formPhone}
                   onChange={e => setFormPhone(e.target.value)}
                   className="admin-input"

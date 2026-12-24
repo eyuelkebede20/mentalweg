@@ -12,7 +12,7 @@ if (typeof window !== 'undefined') {
       updateSW(true);
     },
     onOfflineReady() {
-      console.log('[PWA] YerasWEg Clinical CMS is cached and ready.');
+      console.log('[PWA] Admin portal is cached and ready.');
     },
     onRegisterError(error) {
       console.warn('[PWA] Admin service worker registration error:', error);

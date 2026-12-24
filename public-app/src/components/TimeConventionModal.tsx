@@ -81,7 +81,7 @@ export default function TimeConventionModal({
               <h3 className="choice-title">Ethiopian Local Time</h3>
               <span className="choice-amharic">የኢትዮጵያ ሰዓት አቆጣጠር</span>
               <p className="choice-desc">
-                Traditional 12-hour daytime cycle starting at sunrise (6:00 AM Gregorian = 12:00 morning). Intuitive for local residents in Addis Ababa.
+                Traditional 12-hour daytime cycle starting at sunrise (6:00 AM Gregorian = 12:00 morning). Intuitive for local residents.
               </p>
 
               <div className="choice-preview-pill">
@@ -164,7 +164,7 @@ export default function TimeConventionModal({
 
         <div className="convention-modal-footer">
           <p className="footer-notice">
-            Both conventions refer to the exact same physical time slot in Dr. Hana's clinic in Addis Ababa.
+            Both conventions refer to the exact same physical appointment time.
           </p>
         </div>
       </div>

@@ -7,6 +7,7 @@ import { eq, and, gte, inArray, isNull, gt, sql } from 'drizzle-orm';
 import { hashPassword, verifyPassword, generateResetToken, shouldUseSecureCookie } from '../services/auth.service';
 import { sendPatientPasswordResetEmail } from '../services/email.service';
 import { getSettings } from '../services/settings.service';
+import { interpolateSiteTokens } from '../utils/siteTokens';
 import { assertSlotBookable, SlotValidationError } from '../services/slot.service';
 import { computeSchedulingFeeCents } from '../services/hold.service';
 import { sanitizeText, sanitizeEmail, normalizeEthiopianPhone } from '../utils/sanitize';
@@ -109,10 +110,17 @@ export async function patientRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: err.message || 'Invalid Ethiopian phone format (+251...)' });
     }
 
+    const settings = await getSettings();
+    const practitionerLabel = (settings.practitionerName || '').trim() || 'the practice';
+    const customSignupNotice = interpolateSiteTokens(settings.siteContent?.portalSignupNotice, {
+      practice: settings.practiceName,
+      practitioner: settings.practitionerName,
+    }).trim();
+
     const genericSuccess = {
       success: true,
       pending: true,
-      message: 'Your registration has been submitted. For clinical care management and confidentiality, patient portal accounts require approval by Dr. Hana. You will receive an email once your account is activated.',
+      message: customSignupNotice || `Your registration has been submitted. Portal accounts require approval by ${practitionerLabel}. You will receive an email once your account is activated.`,
     };
 
     // Hash before checking for matches so matched and new signups take similar time.
@@ -194,8 +202,14 @@ export async function patientRoutes(app: FastifyInstance) {
     }
 
     if (client.approvalStatus === 'pending') {
+      const settings = await getSettings();
+      const practitionerLabel = (settings.practitionerName || '').trim() || 'the practice';
+      const customPending = interpolateSiteTokens(settings.siteContent?.portalPendingNotice, {
+        practice: settings.practiceName,
+        practitioner: settings.practitionerName,
+      }).trim();
       return reply.status(403).send({
-        error: 'Your account is currently pending clinical approval by Dr. Hana. You will receive an email notification as soon as your access is activated.',
+        error: customPending || `Your account is currently pending clinical approval by ${practitionerLabel}. You will receive an email notification as soon as your access is activated.`,
         pending: true,
       });
     }
@@ -255,10 +269,12 @@ export async function patientRoutes(app: FastifyInstance) {
 
     const { googleId, email, name } = googleProfile;
     const cleanEmail = sanitizeEmail(email);
+    const settings = await getSettings();
+    const practitionerLabel = (settings.practitionerName || '').trim() || 'the practice';
     const pendingGoogleBody = {
       success: true,
       pending: true,
-      message: 'Your Google sign-in registration was received. For clinical confidentiality, patient accounts require approval by Dr. Hana before login. You will receive an email upon activation.',
+      message: `Your Google sign-in registration was received. Portal accounts require approval by ${practitionerLabel} before login. You will receive an email upon activation.`,
     };
 
     let client = db.select().from(clientsTable).where(
@@ -322,14 +338,14 @@ export async function patientRoutes(app: FastifyInstance) {
 
     if (client.approvalStatus === 'pending') {
       return reply.status(403).send({
-        error: 'Your account is pending clinical approval by Dr. Hana. You will receive an email once access is granted.',
+        error: `Your account is pending approval by ${practitionerLabel}. You will receive an email once access is granted.`,
         pending: true,
       });
     }
 
     if (client.approvalStatus === 'rejected') {
       return reply.status(403).send({
-        error: 'Your account registration was not approved. Please contact Dr. Hana directly.',
+        error: `Your account registration was not approved. Please contact ${practitionerLabel} directly.`,
         rejected: true,
       });
     }
@@ -557,8 +573,10 @@ export async function patientRoutes(app: FastifyInstance) {
       },
       practice: {
         practiceName: settings.practiceName,
+        practitionerName: settings.practitionerName,
         locationText: settings.locationText,
         bio: settings.bio,
+        siteContent: settings.siteContent,
       },
       upcomingSessions: evaluatedUpcoming,
       pastSessions: history.map(s => ({

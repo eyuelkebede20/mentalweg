@@ -9,16 +9,16 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
-        name: 'YerasWEg · Clinical Psychology Practice',
-        short_name: 'YerasWEg',
-        description: 'Confidential, compassionate in-person clinical psychology and therapeutic care in Addis Ababa, Ethiopia.',
-        theme_color: '#1d332b',
+        name: 'Practice',
+        short_name: 'Practice',
+        description: 'Online appointment scheduling.',
+        theme_color: '#2f6b5c',
         background_color: '#fbfaf8',
         display: 'standalone',
         orientation: 'portrait-primary',
         start_url: '/',
         scope: '/',
-        categories: ['health', 'lifestyle', 'medical'],
+        categories: ['lifestyle'],
         icons: [
           {
             src: '/pwa-192x192.png',
@@ -54,7 +54,7 @@ export default defineConfig({
             urlPattern: ({ url }: { url: URL }) => url.pathname.startsWith('/uploads/'),
             handler: 'StaleWhileRevalidate',
             options: {
-              cacheName: 'yw-posters-cache',
+              cacheName: 'public-uploads-cache',
               cacheableResponse: {
                 statuses: [0, 200]
               },

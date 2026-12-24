@@ -16,7 +16,6 @@ import {
   Download,
   FileDown,
   Menu,
-  HeartHandshake,
   Compass,
   ArrowRight,
   ExternalLink
@@ -25,6 +24,7 @@ import './LandingPage.css';
 import { useAppVersion } from './utils/useAppVersion';
 import { usePwaInstall } from './utils/usePwaInstall';
 import { formatWorkingHoursSummary } from './utils/ethiopianTime';
+import { deriveBrandInitials, formatProviderLabels, interpolateSiteTokens } from '../../src/utils/siteTokens';
 
 export type PublicPage = 'sanctuary' | 'workshops' | 'articles' | 'resources';
 
@@ -63,7 +63,77 @@ interface Poster {
   description: string;
 }
 
-interface PracticeConfig {
+export interface SiteContentConfig {
+  city?: string;
+  brandSubtitle?: string;
+  pageTitleSuffix?: string;
+  metaDescription?: string;
+  heroHeadline?: string;
+  heroBioFallback?: string;
+  heroPrimaryCta?: string;
+  heroSecondaryCta?: string;
+  trustDurationText?: string;
+  trustFeeText?: string;
+  trustLine?: string;
+  concernsHeading?: string;
+  concernsSubtitle?: string;
+  concernCards?: Array<{
+    title: string;
+    text: string;
+    actionLabel: string;
+    target: 'book' | 'workshops' | 'articles' | 'resources';
+  }>;
+  approachHeading?: string;
+  approachBody?: string;
+  approachPillars?: Array<{ title: string; text: string }>;
+  approachCta?: string;
+  howItWorksHeading?: string;
+  howItWorksSubtitle?: string;
+  howItWorksSteps?: Array<{ title: string; text: string }>;
+  sanctuaryHeading?: string;
+  sanctuarySubtitle?: string;
+  hoursHeading?: string;
+  locationHeading?: string;
+  confidentialityHeading?: string;
+  confidentialityText?: string;
+  pricingTag?: string;
+  pricingHeading?: string;
+  pricingBody?: string;
+  pricingCta?: string;
+  faqHeading?: string;
+  faqSubtitle?: string;
+  faqItems?: Array<{ question: string; answer: string }>;
+  readyBannerHeading?: string;
+  readyBannerBody?: string;
+  readyBannerCta?: string;
+  workshopsHeading?: string;
+  workshopsSubtitle?: string;
+  workshopsCtaHeading?: string;
+  workshopsCtaBody?: string;
+  articlesHeading?: string;
+  articlesSubtitle?: string;
+  articlesCtaHeading?: string;
+  articlesCtaBody?: string;
+  resourcesHeading?: string;
+  resourcesSubtitle?: string;
+  resourcesCtaHeading?: string;
+  resourcesCtaBody?: string;
+  footerTagline?: string;
+  bookingSlotSubtitle?: string;
+  bookingPaymentSubtitle?: string;
+  bookingPrivacyNote?: string;
+  lateBookingNotice?: string;
+  confirmationArriveNote?: string;
+  confirmationLocationNote?: string;
+  confirmationPrivacyNote?: string;
+  portalLoginSubtitle?: string;
+  portalSignupNotice?: string;
+  portalPendingNotice?: string;
+  portalRejectedNotice?: string;
+  verifiedPortalNotice?: string;
+}
+
+export interface PracticeConfig {
   practiceName: string;
   iconUrl?: string;
   practitionerName?: string;
@@ -84,10 +154,11 @@ interface PracticeConfig {
   hourlyRateEtb: number;
   schedulingFeePercent: number;
   feeEtb: number;
-  paymentAccounts?: Array<{ id: string; provider: string; active?: boolean }>;
+  paymentAccounts?: Array<{ id: string; provider: string; accountNumber: string; holderName: string; instructions?: string; active?: boolean }>;
   rescheduleLeadTimeDays?: number;
   cancellationPolicyText?: string;
   trainingPosters: Poster[];
+  siteContent?: SiteContentConfig;
 }
 
 interface Props {
@@ -117,10 +188,10 @@ function formatFileSize(sizeOrBytes: string | number | undefined): string {
 
 const CURRENT_YEAR = new Date().getFullYear();
 
-export default function LandingPage({ 
-  config, 
-  onBook, 
-  theme = 'light', 
+export default function LandingPage({
+  config,
+  onBook,
+  theme = 'light',
   onToggleTheme,
   currentPage = 'sanctuary',
   onNavigatePage
@@ -145,7 +216,6 @@ export default function LandingPage({
   const [selectedPoster, setSelectedPoster] = useState<Poster | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
-  // Blog and clinical materials states
   const [posts, setPosts] = useState<BlogPost[]>([]);
   const [materials, setMaterials] = useState<MaterialItem[]>([]);
   const [loadingContent, setLoadingContent] = useState<boolean>(true);
@@ -216,7 +286,6 @@ export default function LandingPage({
     }
   };
 
-  // Trap initial focus on modal open
   useEffect(() => {
     if (selectedPoster && posterModalRef.current) {
       const focusable = posterModalRef.current.querySelector<HTMLElement>(
@@ -235,13 +304,11 @@ export default function LandingPage({
     }
   }, [selectedPost]);
 
-  // Keep refs in sync for event listeners
   useEffect(() => {
     selectedPosterRef.current = selectedPoster;
     selectedPostRef.current = selectedPost;
   }, [selectedPoster, selectedPost]);
 
-  // Fetch published blog posts and patient materials dynamically (bypassing browser cache)
   const fetchPublicContent = async () => {
     setLoadingContent(true);
     setContentError(null);
@@ -252,7 +319,7 @@ export default function LandingPage({
         fetch(`/api/public/materials?_t=${ts}`, { cache: 'no-store' }),
       ]);
       if (!postsRes.ok || !matsRes.ok) {
-        throw new Error('Unable to load clinical insights and tools');
+        throw new Error('Unable to load content');
       }
       const [postsData, matsData] = await Promise.all([postsRes.json(), matsRes.json()]);
       setPosts(Array.isArray(postsData) ? postsData : []);
@@ -269,46 +336,88 @@ export default function LandingPage({
     fetchPublicContent();
   }, []);
 
-  // Derived dynamic practice details from backend config
-  const practiceTitle = config.practiceName || 'YerasWEg Psychology Practice';
-  const practitionerName = config.practitionerName || 'Dr. Hana Almaz';
-  const practitionerCredentials = config.practitionerCredentials || 'Licensed Clinical Psychologist';
-  const sessionDurationMin = config.durationsOffered?.[0] || 60;
-  const hourlyRateEtb = config.hourlyRateEtb || 1200;
-  const depositFeeEtb = config.feeEtb ?? Math.round(hourlyRateEtb * ((config.schedulingFeePercent || 25) / 100));
-  const locationText = config.locationText || 'Bulgaria area, near the African Union, Addis Ababa';
-  const mapsUrl = config.googleMapsUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(locationText)}`;
+  const sc: SiteContentConfig = config.siteContent || {};
+  const practiceTitle = (config.practiceName || '').trim();
+  const practitionerName = (config.practitionerName || '').trim();
+  const practitionerCredentials = (config.practitionerCredentials || '').trim();
+  const sessionDurationMin = config.durationsOffered?.[0] ?? 60;
+  const hourlyRateEtb = config.hourlyRateEtb ?? 0;
+  const depositFeeEtb = config.feeEtb ?? 0;
+  const locationText = (config.locationText || '').trim();
+  const cityText = (sc.city || '').trim();
+  const mapsUrl = config.googleMapsUrl || (locationText ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(locationText)}` : '');
   const workingHoursGroups = formatWorkingHoursSummary(config.workingHours, config.shiftStart || '09:00', config.shiftEnd || '17:00');
-  const paymentProviderLabels = (() => {
-    const map: Record<string, string> = {
-      telebirr: 'Telebirr',
-      cbe: 'CBE Birr',
-      cbebirr: 'CBE Birr',
-      dashen: 'Dashen Bank',
-      abyssinia: 'Bank of Abyssinia',
-    };
-    const activeProviders = (config.paymentAccounts || [])
-      .filter(a => a.active !== false)
-      .map(a => map[a.provider.toLowerCase()] || a.provider);
-    const unique = Array.from(new Set(activeProviders));
-    return unique.length > 0 ? unique.join(' or ') : 'Telebirr or CBE Birr';
-  })();
-  const brandInitials = practiceTitle && !practiceTitle.trim().toLowerCase().startsWith('yerasweg')
-    ? practiceTitle.trim().slice(0, 2).toUpperCase()
-    : 'YW';
+  const paymentProviderLabels = formatProviderLabels(config.paymentAccounts);
+  const brandInitials = deriveBrandInitials(practiceTitle);
 
-  // Filter posters
+  const tokens = {
+    practice: practiceTitle,
+    practitioner: practitionerName,
+    city: cityText,
+    location: locationText,
+    duration: sessionDurationMin,
+    rate: hourlyRateEtb,
+    fee: depositFeeEtb,
+    providers: paymentProviderLabels,
+  };
+  const t = (tpl: string | undefined | null) => interpolateSiteTokens(tpl, tokens).trim();
+
+  const brandSubtitle = t(sc.brandSubtitle);
+  const heroHeadline = t(sc.heroHeadline);
+  const heroBio = (config.bio || '').trim() || t(sc.heroBioFallback);
+  const heroPrimaryCta = t(sc.heroPrimaryCta);
+  const heroSecondaryCta = t(sc.heroSecondaryCta);
+  const trustDurationText = t(sc.trustDurationText);
+  const trustFeeText = t(sc.trustFeeText);
+  const trustLine = t(sc.trustLine);
+  const hasQuote = Boolean((config.quote || '').trim());
+  const hasPractitionerMedia = Boolean((config.practitionerImageUrl || '').trim());
+  const showPractitionerAside = hasQuote || hasPractitionerMedia;
+
+  const concernCards = sc.concernCards || [];
+  const concernsHeading = t(sc.concernsHeading);
+  const concernsSubtitle = t(sc.concernsSubtitle);
+
+  const approachHeading = t(sc.approachHeading);
+  const approachBody = t(sc.approachBody);
+  const approachPillars = sc.approachPillars || [];
+  const approachCta = t(sc.approachCta);
+
+  const howItWorksHeading = t(sc.howItWorksHeading);
+  const howItWorksSubtitle = t(sc.howItWorksSubtitle);
+  const howItWorksSteps = sc.howItWorksSteps || [];
+
+  const sanctuaryHeading = t(sc.sanctuaryHeading);
+  const sanctuarySubtitle = t(sc.sanctuarySubtitle);
+  const hoursHeading = t(sc.hoursHeading);
+  const locationHeading = t(sc.locationHeading);
+  const confidentialityHeading = t(sc.confidentialityHeading);
+  const confidentialityText = t(sc.confidentialityText);
+
+  const pricingTag = t(sc.pricingTag);
+  const pricingHeading = t(sc.pricingHeading);
+  const pricingBody = t(sc.pricingBody);
+  const pricingCta = t(sc.pricingCta);
+
+  const faqHeading = t(sc.faqHeading);
+  const faqSubtitle = t(sc.faqSubtitle);
+  const faqItems = sc.faqItems || [];
+
+  const readyBannerHeading = t(sc.readyBannerHeading);
+  const readyBannerBody = t(sc.readyBannerBody);
+  const readyBannerCta = t(sc.readyBannerCta);
+
+  const footerTagline = t(sc.footerTagline) || (config.bio || '').trim();
+
   const filteredPosters = (config.trainingPosters || []).filter(
     p => p.category === activePosterTab
   );
 
-  // Filter posts
   const postCategories = ['All', ...Array.from(new Set(posts.map(p => p.category).filter(Boolean)))];
   const filteredPosts = activePostCategory === 'All'
     ? posts
     : posts.filter(p => p.category === activePostCategory);
 
-  // Filter materials
   const materialCategories = ['All', ...Array.from(new Set(materials.map(m => m.category).filter(Boolean)))];
   const filteredMaterials = activeMaterialCategory === 'All'
     ? materials
@@ -384,7 +493,6 @@ export default function LandingPage({
     return elements;
   };
 
-  // Keyboard navigation for escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (selectedPosterRef.current) {
@@ -415,13 +523,13 @@ export default function LandingPage({
           type="button"
           className="nav-brand"
           onClick={() => navigateTo('sanctuary')}
-          title={`${practiceTitle} - Sanctuary Home`}
-          aria-label="Return to Sanctuary home"
+          title={practiceTitle || 'Home'}
+          aria-label="Return to home"
         >
           {config.iconUrl ? (
             <img
               src={config.iconUrl.startsWith('/') ? config.iconUrl : `/${config.iconUrl}`}
-              alt={practiceTitle}
+              alt={practiceTitle || 'Practice logo'}
               className="brand-emblem brand-emblem-img"
               onError={(e) => {
                 (e.currentTarget as HTMLElement).style.display = 'none';
@@ -433,19 +541,19 @@ export default function LandingPage({
               }}
             />
           ) : null}
-          <div 
-            className="brand-emblem brand-emblem-fallback" 
+          <div
+            className="brand-emblem brand-emblem-fallback"
             style={{ display: config.iconUrl ? 'none' : 'flex' }}
           >
             {brandInitials}
           </div>
           <div className="brand-text">
-            <span className="brand-name">{practiceTitle}</span>
-            <span className="brand-sub">Clinical Psychology · Addis Ababa</span>
+            {practiceTitle && <span className="brand-name">{practiceTitle}</span>}
+            {brandSubtitle && <span className="brand-sub">{brandSubtitle}</span>}
           </div>
         </button>
 
-        {/* Desktop navigation page links: exactly 4 purposeful pages */}
+        {/* Desktop navigation page links */}
         <nav className="nav-center-links" aria-label="Main Navigation">
           <button
             type="button"
@@ -454,7 +562,7 @@ export default function LandingPage({
             aria-current={activePage === 'sanctuary' ? 'page' : undefined}
           >
             <Compass className="w-4 h-4" />
-            <span>Sanctuary</span>
+            <span>Home</span>
           </button>
 
           <button
@@ -484,11 +592,11 @@ export default function LandingPage({
             aria-current={activePage === 'resources' ? 'page' : undefined}
           >
             <FileDown className="w-4 h-4" />
-            <span>Clinical Tools</span>
+            <span>Resources</span>
           </button>
         </nav>
 
-        {/* Desktop right cluster: Install, Theme, Primary CTA */}
+        {/* Desktop right cluster */}
         <div className="nav-right-cluster nav-desktop-cluster">
           {canInstall && (
             <button
@@ -501,7 +609,7 @@ export default function LandingPage({
                   setTimeout(() => setShowIosTip(false), 8000);
                 }
               }}
-              title={`Install ${practiceTitle} to your home screen or desktop`}
+              title={practiceTitle ? `Install ${practiceTitle}` : 'Install App'}
               aria-label="Install App"
             >
               <Download className="w-3.5 h-3.5" />
@@ -522,11 +630,11 @@ export default function LandingPage({
           )}
 
           <button type="button" className="nav-cta-btn" onClick={onBook}>
-            Book an Appointment
+            {heroPrimaryCta || 'Book an Appointment'}
           </button>
         </div>
 
-        {/* Mobile cluster: exactly 3 balanced touch targets (Theme + Book + Menu) */}
+        {/* Mobile cluster */}
         <div className="nav-right-cluster nav-mobile-cluster">
           {onToggleTheme && (
             <button
@@ -558,7 +666,7 @@ export default function LandingPage({
 
       {/* MOBILE NAVIGATION DRAWER & BACKDROP */}
       {mobileMenuOpen && (
-        <div 
+        <div
           className="mobile-nav-backdrop"
           onClick={() => setMobileMenuOpen(false)}
           aria-hidden="true"
@@ -574,8 +682,8 @@ export default function LandingPage({
       >
         <div className="mobile-drawer-header">
           <div className="mobile-drawer-brand">
-            <span className="drawer-brand-name">{practiceTitle}</span>
-            <span className="drawer-brand-sub">Clinical Psychology · Addis Ababa</span>
+            {practiceTitle && <span className="drawer-brand-name">{practiceTitle}</span>}
+            {brandSubtitle && <span className="drawer-brand-sub">{brandSubtitle}</span>}
           </div>
           <button
             type="button"
@@ -590,7 +698,7 @@ export default function LandingPage({
         <div className="mobile-drawer-body">
           <nav className="mobile-drawer-nav" aria-label="Page navigation">
             <span className="drawer-section-heading">Pages</span>
-            
+
             <button
               type="button"
               className={`drawer-nav-item ${activePage === 'sanctuary' ? 'active' : ''}`}
@@ -600,7 +708,7 @@ export default function LandingPage({
               }}
             >
               <Compass className="w-4 h-4 text-emerald" />
-              <span className="drawer-item-label">Sanctuary & Practice</span>
+              <span className="drawer-item-label">Home</span>
             </button>
 
             <button
@@ -612,7 +720,7 @@ export default function LandingPage({
               }}
             >
               <BookOpen className="w-4 h-4 text-emerald" />
-              <span className="drawer-item-label">Workshops & Masterclasses</span>
+              <span className="drawer-item-label">Workshops</span>
             </button>
 
             <button
@@ -624,7 +732,7 @@ export default function LandingPage({
               }}
             >
               <FileText className="w-4 h-4 text-emerald" />
-              <span className="drawer-item-label">Articles & Insights</span>
+              <span className="drawer-item-label">Articles</span>
             </button>
 
             <button
@@ -636,7 +744,7 @@ export default function LandingPage({
               }}
             >
               <FileDown className="w-4 h-4 text-emerald" />
-              <span className="drawer-item-label">Clinical Tools & Downloads</span>
+              <span className="drawer-item-label">Resources</span>
             </button>
           </nav>
 
@@ -668,404 +776,386 @@ export default function LandingPage({
               }}
             >
               <Calendar className="w-4 h-4 mr-2" />
-              <span>Book In-Person Consultation</span>
+              <span>{heroPrimaryCta || 'Book an Appointment'}</span>
             </button>
           </div>
 
-          <div className="mobile-drawer-footer">
-            <p className="drawer-location-tag">
-              <MapPin className="w-3.5 h-3.5 inline mr-1 text-emerald" />
-              {config.locationText || 'Bulgaria area, Addis Ababa'}
-            </p>
-          </div>
+          {locationText && (
+            <div className="mobile-drawer-footer">
+              <p className="drawer-location-tag">
+                <MapPin className="w-3.5 h-3.5 inline mr-1 text-emerald" />
+                {locationText}
+              </p>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* 2. DEDICATED PAGE VIEWS WITH NATURAL FLUID SCROLLING */}
+      {/* 2. DEDICATED PAGE VIEWS */}
       <main className="public-page-viewport">
 
-        {/* ================= PAGE 1: SANCTUARY & PRACTICE (HOME) ================= */}
+        {/* ================= PAGE 1: HOME ================= */}
         {activePage === 'sanctuary' && (
           <div className="page-view sanctuary-page-view">
-            {/* HERO SECTION: SPLIT SANCTUARY + PRACTITIONER PRESENCE */}
+            {/* HERO SECTION */}
             <section className="sanctuary-hero-section">
               <div className="sanctuary-container">
-                <div className="hero-split-grid">
+                <div className={showPractitionerAside ? 'hero-split-grid' : 'hero-main-col'}>
                   <div className="hero-main-col">
-                    <h1 className="hero-headline">
-                      A Quiet Sanctuary for Mind and Meaning in Addis Ababa
-                    </h1>
+                    {heroHeadline && (
+                      <h1 className="hero-headline">{heroHeadline}</h1>
+                    )}
 
-                    <p className="hero-bio">
-                      {config.bio ||
-                        `${practitionerName} provides compassionate, evidence-based psychological care and psychoeducation in Addis Ababa. Grounded in confidential dignity and free of social stigma.`}
-                    </p>
+                    {heroBio && (
+                      <p className="hero-bio">{heroBio}</p>
+                    )}
 
                     <div className="hero-action-row">
-                      <button type="button" className="btn-primary-action large" onClick={onBook}>
-                        <Calendar className="w-5 h-5 mr-2" />
-                        <span>Book an In-Person Consultation</span>
-                      </button>
+                      {heroPrimaryCta && (
+                        <button type="button" className="btn-primary-action large" onClick={onBook}>
+                          <Calendar className="w-5 h-5 mr-2" />
+                          <span>{heroPrimaryCta}</span>
+                        </button>
+                      )}
 
-                      <button
-                        type="button"
-                        className="btn-secondary-action"
-                        onClick={() => navigateTo('workshops')}
-                      >
-                        <BookOpen className="w-4 h-4 mr-2" />
-                        <span>Explore Workshops</span>
-                      </button>
+                      {heroSecondaryCta && (
+                        <button
+                          type="button"
+                          className="btn-secondary-action"
+                          onClick={() => navigateTo('workshops')}
+                        >
+                          <BookOpen className="w-4 h-4 mr-2" />
+                          <span>{heroSecondaryCta}</span>
+                        </button>
+                      )}
                     </div>
 
-                    <ul className="hero-trust-list">
-                      <li>
-                        <Clock className="w-4 h-4 text-emerald" aria-hidden="true" />
-                        <span>{sessionDurationMin}-Min In-Person Sessions</span>
-                      </li>
-                      <li>
-                        <Shield className="w-4 h-4 text-emerald" aria-hidden="true" />
-                        <span>ETB {hourlyRateEtb.toLocaleString()} / Session · ETB {depositFeeEtb.toLocaleString()} Deposit</span>
-                      </li>
-                      <li>
-                        <MapPin className="w-4 h-4 text-emerald" aria-hidden="true" />
-                        <span>{locationText}</span>
-                      </li>
-                      <li>
-                        <CheckCircle2 className="w-4 h-4 text-emerald" aria-hidden="true" />
-                        <span>Grounded in science · <span>በሳይንስና በባህል የተደገፈ</span></span>
-                      </li>
-                    </ul>
+                    {(trustDurationText || (trustFeeText && (hourlyRateEtb > 0 || depositFeeEtb > 0)) || locationText || trustLine) && (
+                      <ul className="hero-trust-list">
+                        {trustDurationText && (
+                          <li>
+                            <Clock className="w-4 h-4 text-emerald" aria-hidden="true" />
+                            <span>{trustDurationText}</span>
+                          </li>
+                        )}
+                        {trustFeeText && (hourlyRateEtb > 0 || depositFeeEtb > 0) && (
+                          <li>
+                            <Shield className="w-4 h-4 text-emerald" aria-hidden="true" />
+                            <span>{trustFeeText}</span>
+                          </li>
+                        )}
+                        {locationText && (
+                          <li>
+                            <MapPin className="w-4 h-4 text-emerald" aria-hidden="true" />
+                            <span>{locationText}</span>
+                          </li>
+                        )}
+                        {trustLine && (
+                          <li>
+                            <CheckCircle2 className="w-4 h-4 text-emerald" aria-hidden="true" />
+                            <span>{trustLine}</span>
+                          </li>
+                        )}
+                      </ul>
+                    )}
                   </div>
 
-                  <aside className="hero-practitioner-panel" aria-label="Lead practitioner and practice voice">
-                    {config.practitionerImageUrl && (
-                      <div className="hero-practitioner-photo-wrap">
-                        <img
-                          src={config.practitionerImageUrl.startsWith('/') ? config.practitionerImageUrl : `/${config.practitionerImageUrl}`}
-                          alt={`${practitionerName} — ${practitionerCredentials}`}
-                          className="hero-practitioner-photo"
-                        />
+                  {showPractitionerAside && (
+                    <aside className="hero-practitioner-panel" aria-label="Practitioner details">
+                      {hasPractitionerMedia && (
+                        <div className="hero-practitioner-photo-wrap">
+                          <img
+                            src={config.practitionerImageUrl!.startsWith('/') ? config.practitionerImageUrl! : `/${config.practitionerImageUrl}`}
+                            alt={[practitionerName, practitionerCredentials].filter(Boolean).join(' — ') || practiceTitle}
+                            className="hero-practitioner-photo"
+                          />
+                        </div>
+                      )}
+                      {hasQuote && (
+                        <div className="hero-quote-card">
+                          <div className="quote-mark-icon" aria-hidden="true">
+                            <Quote className="w-7 h-7 text-emerald" />
+                          </div>
+                          <blockquote className="hero-quote-text">
+                            “{config.quote}”
+                          </blockquote>
+                          {(practitionerName || config.quoteAuthor || practitionerCredentials) && (
+                            <div className="hero-practitioner-meta">
+                              {practitionerName && <strong>{practitionerName}</strong>}
+                              {(config.quoteAuthor || practitionerCredentials) && (
+                                <span>
+                                  {config.quoteAuthor && !practitionerName
+                                    ? config.quoteAuthor
+                                    : (config.quoteAuthor && !config.quoteAuthor.toLowerCase().startsWith(practitionerName.toLowerCase())
+                                      ? config.quoteAuthor
+                                      : practitionerCredentials)}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </aside>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* CONCERN CARDS SECTION */}
+            {concernsHeading && concernCards.length > 0 && (
+              <section className="sanctuary-concerns-section" aria-labelledby="h-concerns">
+                <div className="sanctuary-container">
+                  <div className="section-header-centered">
+                    <h2 id="h-concerns" className="section-title">{concernsHeading}</h2>
+                    {concernsSubtitle && <p className="section-desc">{concernsSubtitle}</p>}
+                  </div>
+
+                  <div className="concerns-grid">
+                    {concernCards.map((card, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        className="concern-card"
+                        onClick={() => {
+                          if (card.target === 'book') onBook();
+                          else navigateTo(card.target);
+                        }}
+                      >
+                        <h3>{t(card.title)}</h3>
+                        <p>{t(card.text)}</p>
+                        {card.actionLabel && (
+                          <span className="concern-action-link">
+                            {t(card.actionLabel)} <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* APPROACH SECTION */}
+            {approachHeading && (approachBody || approachPillars.length > 0) && (
+              <section className="sanctuary-ethos-section">
+                <div className="sanctuary-container">
+                  <div className="ethos-section-inner">
+                    <div className="ethos-header">
+                      <h2 className="section-title">{approachHeading}</h2>
+                      {approachBody && <p className="section-desc">{approachBody}</p>}
+                    </div>
+
+                    {approachPillars.length > 0 && (
+                      <div className="ethos-pillars-grid">
+                        {approachPillars.map((pillar, idx) => (
+                          <div key={idx} className="ethos-pillar-card">
+                            <div className="pillar-card-header">
+                              <CheckCircle2 className="w-5 h-5 text-emerald" aria-hidden="true" />
+                              <h3>{t(pillar.title)}</h3>
+                            </div>
+                            <p>{t(pillar.text)}</p>
+                          </div>
+                        ))}
                       </div>
                     )}
-                    <div className="hero-quote-card">
-                      <div className="quote-mark-icon" aria-hidden="true">
-                        <Quote className="w-7 h-7 text-emerald" />
+
+                    {approachCta && (
+                      <div className="ethos-bottom-cta">
+                        <button type="button" className="btn-primary-action" onClick={onBook}>
+                          {approachCta}
+                        </button>
                       </div>
-                      <blockquote className="hero-quote-text">
-                        “{config.quote || 'Healing begins when we find a space to speak without fear of judgment.'}”
-                      </blockquote>
-                      <div className="hero-practitioner-meta">
-                        <strong>{practitionerName}</strong>
-                        <span>
-                          {config.quoteAuthor && !config.quoteAuthor.toLowerCase().startsWith(practitionerName.toLowerCase())
-                            ? config.quoteAuthor
-                            : practitionerCredentials}
-                        </span>
-                      </div>
-                    </div>
-                  </aside>
-                </div>
-              </div>
-            </section>
-
-            {/* WHAT BRINGS YOU HERE? — EMPATHETIC ENTRY POINTS */}
-            <section className="sanctuary-concerns-section" aria-labelledby="h-concerns">
-              <div className="sanctuary-container">
-                <div className="section-header-centered">
-                  <h2 id="h-concerns" className="section-title">What Brings You Here?</h2>
-                  <p className="section-desc">
-                    Whether you are carrying persistent worry, exhaustion, or a difficult life transition, you do not have to navigate it alone.
-                  </p>
-                </div>
-
-                <div className="concerns-grid">
-                  <button type="button" className="concern-card" onClick={onBook}>
-                    <h3>Anxiety & Overwhelm</h3>
-                    <p>Constant worry, racing thoughts, physical tension, or trouble sleeping through the night.</p>
-                    <span className="concern-action-link">Book consultation <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" /></span>
-                  </button>
-
-                  <button type="button" className="concern-card" onClick={onBook}>
-                    <h3>Burnout & Work Stress</h3>
-                    <p>Emotional depletion, career pressure, and difficulty setting healthy boundaries in daily life.</p>
-                    <span className="concern-action-link">Book consultation <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" /></span>
-                  </button>
-
-                  <button type="button" className="concern-card" onClick={() => navigateTo('articles')}>
-                    <h3>Relationships & Family</h3>
-                    <p>Communication patterns, trust, family expectations, and emotional closeness with loved ones.</p>
-                    <span className="concern-action-link">Explore articles <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" /></span>
-                  </button>
-
-                  <button type="button" className="concern-card" onClick={() => navigateTo('resources')}>
-                    <h3>Grief & Life Transitions</h3>
-                    <p>Processing loss, relocation, or major personal changes at your own unhurried pace.</p>
-                    <span className="concern-action-link">Clinical tools <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" /></span>
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            {/* ETHOS SECTION: THE AMHARIC TRADITION OF "ወግ" */}
-            <section className="sanctuary-ethos-section">
-              <div className="sanctuary-container">
-                <div className="ethos-section-inner">
-                  <div className="ethos-header">
-                    <h2 className="section-title">The Amharic Tradition of “ወግ” (Weg)</h2>
-                    <p className="section-desc">
-                      In Ethiopian culture, <em>ወግ</em> represents an intimate, unhurried, heart-to-heart dialogue. 
-                      At {practiceTitle}, therapy is not a clinical interrogation or cold diagnostic label; it is a grounded 
-                      space where you are met with warmth, attentiveness, and cultural respect.
-                    </p>
-                  </div>
-
-                  <div className="ethos-pillars-grid">
-                    <div className="ethos-pillar-card">
-                      <div className="pillar-card-header">
-                        <CheckCircle2 className="w-5 h-5 text-emerald" aria-hidden="true" />
-                        <h3>Confidential Reflection</h3>
-                      </div>
-                      <p>
-                        A protected space where you can share thoughts and fears that you cannot express elsewhere, 
-                        free from family pressure or social gossip.
-                      </p>
-                    </div>
-
-                    <div className="ethos-pillar-card">
-                      <div className="pillar-card-header">
-                        <HeartHandshake className="w-5 h-5 text-emerald" aria-hidden="true" />
-                        <h3>Integrative CBT & Mindfulness</h3>
-                      </div>
-                      <p>
-                        Evidence-based cognitive, somatic, and relational approaches tailored to modern Addis Ababa life, 
-                        addressing burnout, anxiety, and grief.
-                      </p>
-                    </div>
-
-                    <div className="ethos-pillar-card">
-                      <div className="pillar-card-header">
-                        <Clock className="w-5 h-5 text-emerald" aria-hidden="true" />
-                        <h3>Unhurried In-Person Care</h3>
-                      </div>
-                      <p>
-                        Strict {sessionDurationMin}-minute therapeutic pacing. We never rush appointments or double-book your confidential time.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="ethos-bottom-cta">
-                    <button type="button" className="btn-primary-action" onClick={onBook}>
-                      Reserve Consultation with {practitionerName}
-                    </button>
+                    )}
                   </div>
                 </div>
-              </div>
-            </section>
+              </section>
+            )}
 
-            {/* HOW BOOKING WORKS — 3 CLEAR STEPS */}
-            <section className="sanctuary-steps-section" aria-labelledby="h-how-works">
-              <div className="sanctuary-container">
-                <div className="section-header-centered">
-                  <h2 id="h-how-works" className="section-title">From First Step to First Session</h2>
-                  <p className="section-desc">
-                    Simple, private scheduling in Ethiopian sunrise time or GMT+3 with transparent local payment.
-                  </p>
+            {/* HOW BOOKING WORKS */}
+            {howItWorksHeading && howItWorksSteps.length > 0 && (
+              <section className="sanctuary-steps-section" aria-labelledby="h-how-works">
+                <div className="sanctuary-container">
+                  <div className="section-header-centered">
+                    <h2 id="h-how-works" className="section-title">{howItWorksHeading}</h2>
+                    {howItWorksSubtitle && <p className="section-desc">{howItWorksSubtitle}</p>}
+                  </div>
+
+                  <ol className="how-steps-grid">
+                    {howItWorksSteps.map((st, idx) => (
+                      <li key={idx} className="how-step-card">
+                        <span className="how-step-num">{idx + 1}</span>
+                        <h3>{t(st.title)}</h3>
+                        <p>{t(st.text)}</p>
+                      </li>
+                    ))}
+                  </ol>
                 </div>
+              </section>
+            )}
 
-                <ol className="how-steps-grid">
-                  <li className="how-step-card">
-                    <span className="how-step-num">1</span>
-                    <h3>Choose Your Time</h3>
-                    <p>View live open {sessionDurationMin}-minute slots in Ethiopian local time or GMT+3 and pick what fits your schedule.</p>
-                  </li>
-                  <li className="how-step-card">
-                    <span className="how-step-num">2</span>
-                    <h3>Confirm Scheduling Deposit</h3>
-                    <p>Send the ETB {depositFeeEtb.toLocaleString()} deposit via {paymentProviderLabels} and enter your transaction reference or slip.</p>
-                  </li>
-                  <li className="how-step-card">
-                    <span className="how-step-num">3</span>
-                    <h3>Meet In Person</h3>
-                    <p>Arrive at {locationText} for a calm, confidential {sessionDurationMin}-minute session with {practitionerName}.</p>
-                  </li>
-                </ol>
-              </div>
-            </section>
+            {/* PRACTICAL DETAILS & PRICING */}
+            {(sanctuaryHeading || (pricingHeading && (hourlyRateEtb > 0 || depositFeeEtb > 0))) && (
+              <section className="sanctuary-care-section">
+                <div className="sanctuary-container">
+                  {sanctuaryHeading && (
+                    <>
+                      <div className="section-header-centered">
+                        <h2 className="section-title">{sanctuaryHeading}</h2>
+                        {sanctuarySubtitle && <p className="section-desc">{sanctuarySubtitle}</p>}
+                      </div>
 
-            {/* SANCTUARY PHYSICAL LOCATION & PRACTICE STANDARDS */}
-            <section className="sanctuary-care-section">
-              <div className="sanctuary-container">
-                <div className="section-header-centered">
-                  <h2 className="section-title">Our Physical Sanctuary in Addis Ababa</h2>
-                  <p className="section-desc">
-                    Thoughtfully designed consultations in a discreet, calming clinical environment.
-                  </p>
-                </div>
+                      <div className="sanctuary-trio-grid">
+                        {hoursHeading && (
+                          <div className="sanctuary-feature-card">
+                            <div className="feature-card-header">
+                              <Clock className="w-5 h-5 text-emerald feature-inline-icon" aria-hidden="true" />
+                              <h3>{hoursHeading}</h3>
+                            </div>
+                            <div className="dynamic-hours-list">
+                              {workingHoursGroups.map((g, idx) => (
+                                <p key={idx} className="hours-row-line">
+                                  <strong>{g.daysLabel}:</strong> {g.gregorianRange}
+                                  <br />
+                                  <em>({g.ethiopianRange} የኢትዮጵያ ሰዓት)</em>
+                                </p>
+                              ))}
+                            </div>
+                          </div>
+                        )}
 
-                <div className="sanctuary-trio-grid">
-                  <div className="sanctuary-feature-card">
-                    <div className="feature-card-header">
-                      <Clock className="w-5 h-5 text-emerald feature-inline-icon" aria-hidden="true" />
-                      <h3>Operating Hours</h3>
+                        {locationText && locationHeading && (
+                          <div className="sanctuary-feature-card">
+                            <div className="feature-card-header">
+                              <MapPin className="w-5 h-5 text-emerald feature-inline-icon" aria-hidden="true" />
+                              <h3>{locationHeading}</h3>
+                            </div>
+                            <p>{locationText}</p>
+                            {mapsUrl && (
+                              <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="feature-map-link">
+                                <span>Open in Google Maps</span>
+                                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                              </a>
+                            )}
+                          </div>
+                        )}
+
+                        {confidentialityText && confidentialityHeading && (
+                          <div className="sanctuary-feature-card">
+                            <div className="feature-card-header">
+                              <Shield className="w-5 h-5 text-emerald feature-inline-icon" aria-hidden="true" />
+                              <h3>{confidentialityHeading}</h3>
+                            </div>
+                            <p>{confidentialityText}</p>
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+
+                  {pricingHeading && (hourlyRateEtb > 0 || depositFeeEtb > 0) && (
+                    <div className="sanctuary-pricing-strip">
+                      <div className="pricing-info">
+                        {pricingTag && <span className="pricing-tag">{pricingTag}</span>}
+                        <h3>{pricingHeading}</h3>
+                        {pricingBody && <p>{pricingBody}</p>}
+                      </div>
+                      {pricingCta && (
+                        <button type="button" className="btn-primary-action" onClick={onBook}>
+                          {pricingCta}
+                        </button>
+                      )}
                     </div>
-                    <div className="dynamic-hours-list">
-                      {workingHoursGroups.map((g, idx) => (
-                        <p key={idx} className="hours-row-line">
-                          <strong>{g.daysLabel}:</strong> {g.gregorianRange}
-                          <br />
-                          <em>({g.ethiopianRange} የኢትዮጵያ ሰዓት)</em>
-                        </p>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* FAQ */}
+            {faqHeading && faqItems.length > 0 && (
+              <section className="sanctuary-faq-section" aria-labelledby="h-faq">
+                <div className="sanctuary-container">
+                  <div className="faq-split-layout">
+                    <div className="faq-intro-col">
+                      <h2 id="h-faq" className="section-title">{faqHeading}</h2>
+                      {faqSubtitle && <p className="section-desc">{faqSubtitle}</p>}
+                      <button type="button" className="btn-secondary-action" onClick={() => navigateTo('resources')}>
+                        <FileDown className="w-4 h-4 mr-2" />
+                        <span>Browse Resources</span>
+                      </button>
+                    </div>
+
+                    <div className="faq-accordion-list">
+                      {faqItems.map((item, idx) => (
+                        <details key={idx} className="faq-item">
+                          <summary>{t(item.question)}</summary>
+                          <div className="faq-answer">
+                            <p>{t(item.answer)}</p>
+                          </div>
+                        </details>
                       ))}
                     </div>
                   </div>
+                </div>
+              </section>
+            )}
 
-                  <div className="sanctuary-feature-card">
-                    <div className="feature-card-header">
-                      <MapPin className="w-5 h-5 text-emerald feature-inline-icon" aria-hidden="true" />
-                      <h3>Sanctuary Location</h3>
+            {/* CTA BANNER */}
+            {readyBannerHeading && (
+              <section className="sanctuary-ready-section">
+                <div className="sanctuary-container">
+                  <div className="cta-banner-strip">
+                    <div className="banner-content">
+                      <h3>{readyBannerHeading}</h3>
+                      {readyBannerBody && <p>{readyBannerBody}</p>}
                     </div>
-                    <p>
-                      {locationText}
-                    </p>
-                    <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="feature-map-link">
-                      <span>Open in Google Maps</span>
-                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                    </a>
-                  </div>
-
-                  <div className="sanctuary-feature-card">
-                    <div className="feature-card-header">
-                      <Shield className="w-5 h-5 text-emerald feature-inline-icon" aria-hidden="true" />
-                      <h3>Ethical Confidentiality</h3>
-                    </div>
-                    <p>
-                      Our booking system never records reasons for visits or clinical notes. Your time with {practitionerName} is protected by strict clinical confidentiality.
-                    </p>
+                    {readyBannerCta && (
+                      <div className="banner-cta-actions">
+                        <button type="button" className="btn-banner-action" onClick={onBook}>
+                          {readyBannerCta}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
-
-                {/* Pricing & Booking Banner */}
-                <div className="sanctuary-pricing-strip">
-                  <div className="pricing-info">
-                    <span className="pricing-tag">Transparent Practice Fees</span>
-                    <h3>Ready to begin your journey?</h3>
-                    <p>
-                      Each {sessionDurationMin}-min session is ETB {hourlyRateEtb.toLocaleString()}. The initial scheduling deposit is ETB {depositFeeEtb.toLocaleString()} via {paymentProviderLabels} (credited towards your session).
-                    </p>
-                  </div>
-                  <button type="button" className="btn-primary-action" onClick={onBook}>
-                    Select Consultation Slot
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            {/* QUESTIONS PEOPLE ASK — DYNAMIC FAQ */}
-            <section className="sanctuary-faq-section" aria-labelledby="h-faq">
-              <div className="sanctuary-container">
-                <div className="faq-split-layout">
-                  <div className="faq-intro-col">
-                    <h2 id="h-faq" className="section-title">Questions People Ask</h2>
-                    <p className="section-desc">
-                      Clear answers about confidentiality, Ethiopian scheduling times, fees, and what to expect before your first visit.
-                    </p>
-                    <button type="button" className="btn-secondary-action" onClick={() => navigateTo('resources')}>
-                      <FileDown className="w-4 h-4 mr-2" />
-                      <span>Browse Clinical Tools</span>
-                    </button>
-                  </div>
-
-                  <div className="faq-accordion-list">
-                    <details className="faq-item">
-                      <summary>Is my booking and therapy session strictly confidential?</summary>
-                      <div className="faq-answer">
-                        <p>Yes. Our online booking form does not collect reasons for visits, symptoms, or clinical notes. Everything shared inside your in-person session with {practitionerName} remains strictly confidential.</p>
-                      </div>
-                    </details>
-
-                    <details className="faq-item">
-                      <summary>How do Ethiopian sunrise time and GMT+3 work during booking?</summary>
-                      <div className="faq-answer">
-                        <p>You can view every available appointment in Ethiopian local time (starting at sunrise, e.g., ጥዋት 3:00) or standard GMT+3 (9:00 AM), and every calendar slot shows both formats side-by-side to prevent confusion.</p>
-                      </div>
-                    </details>
-
-                    <details className="faq-item">
-                      <summary>How does the ETB {depositFeeEtb.toLocaleString()} scheduling deposit and rescheduling policy work?</summary>
-                      <div className="faq-answer">
-                        <p>Each {sessionDurationMin}-minute consultation is ETB {hourlyRateEtb.toLocaleString()}. An upfront ETB {depositFeeEtb.toLocaleString()} scheduling deposit via {paymentProviderLabels} reserves your slot and is credited toward your session. {config.cancellationPolicyText || `Appointments can be adjusted up to ${config.rescheduleLeadTimeDays ?? 7} days before your session.`}</p>
-                      </div>
-                    </details>
-
-                    <details className="faq-item">
-                      <summary>Where is the practice located and what are the hours?</summary>
-                      <div className="faq-answer">
-                        <p>Sessions take place in person at {locationText}. Current hours: {workingHoursGroups.map(g => `${g.daysLabel} ${g.gregorianRange}`).join('; ')}.</p>
-                      </div>
-                    </details>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {/* READY TO TALK — DEEP FOREST CTA BAND */}
-            <section className="sanctuary-ready-section">
-              <div className="sanctuary-container">
-                <div className="cta-banner-strip">
-                  <div className="banner-content">
-                    <h3>Ready to begin a thoughtful conversation?</h3>
-                    <p>Reserve a private {sessionDurationMin}-minute in-person session in Addis Ababa or explore our downloadable exercises.</p>
-                  </div>
-                  <div className="banner-cta-actions">
-                    <button type="button" className="btn-banner-action" onClick={onBook}>
-                      Book a Session
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </section>
+              </section>
+            )}
           </div>
         )}
 
-        {/* ================= PAGE 2: WORKSHOPS & MASTERCLASSES ================= */}
+        {/* ================= PAGE 2: WORKSHOPS ================= */}
         {activePage === 'workshops' && (
           <div className="page-view workshops-page-view">
             <div className="sanctuary-container">
               <header className="page-header">
-                <h1 className="page-title">Community Psychoeducation & Masterclasses</h1>
-                <p className="page-subtitle">
-                  Interactive clinical masterclasses and community seminars designed to strengthen emotional resilience, 
-                  boundary setting, and relational communication across Addis Ababa.
-                </p>
+                <h1 className="page-title">{t(sc.workshopsHeading) || 'Workshops'}</h1>
+                {t(sc.workshopsSubtitle) && (
+                  <p className="page-subtitle">{t(sc.workshopsSubtitle)}</p>
+                )}
 
-                {/* Poster Category Tabs */}
                 <div className="poster-tabs-row">
                   <button
                     type="button"
                     className={`poster-tab-btn ${activePosterTab === 'latest' ? 'active' : ''}`}
                     onClick={() => setActivePosterTab('latest')}
                   >
-                    Latest Announcements (
-                    {config.trainingPosters?.filter(p => p.category === 'latest').length || 0})
+                    Upcoming ({config.trainingPosters?.filter(p => p.category === 'latest').length || 0})
                   </button>
                   <button
                     type="button"
                     className={`poster-tab-btn ${activePosterTab === 'previous' ? 'active' : ''}`}
                     onClick={() => setActivePosterTab('previous')}
                   >
-                    Previous Workshops (
-                    {config.trainingPosters?.filter(p => p.category === 'previous').length || 0})
+                    Previous ({config.trainingPosters?.filter(p => p.category === 'previous').length || 0})
                   </button>
                 </div>
               </header>
 
-              {/* Posters Grid */}
               <div className="posters-grid">
                 {filteredPosters.length === 0 ? (
                   <div className="posters-empty-card">
                     <BookOpen className="w-8 h-8 text-muted mb-2" />
-                    <p>No {activePosterTab} training posters currently published.</p>
-                    <span className="empty-subtext">Individual clinical sessions remain open for booking.</span>
+                    <p>No {activePosterTab} workshops currently published.</p>
+                    <span className="empty-subtext">Individual appointments remain open for booking.</span>
                   </div>
                 ) : (
                   filteredPosters.map((poster) => (
@@ -1103,32 +1193,31 @@ export default function LandingPage({
                 )}
               </div>
 
-              {/* Individual Care CTA Strip */}
-              <div className="page-bottom-cta-strip">
-                <div>
-                  <h3>Seeking Individualized Clinical Care?</h3>
-                  <p>In addition to group masterclasses, {practitionerName} provides 1-on-1 private consultations at {locationText}.</p>
+              {t(sc.workshopsCtaHeading) && (
+                <div className="page-bottom-cta-strip">
+                  <div>
+                    <h3>{t(sc.workshopsCtaHeading)}</h3>
+                    {t(sc.workshopsCtaBody) && <p>{t(sc.workshopsCtaBody)}</p>}
+                  </div>
+                  <button type="button" className="btn-primary-action" onClick={onBook}>
+                    {heroPrimaryCta || 'Book an Appointment'}
+                  </button>
                 </div>
-                <button type="button" className="btn-primary-action" onClick={onBook}>
-                  Schedule 1-on-1 Consultation
-                </button>
-              </div>
+              )}
             </div>
           </div>
         )}
 
-        {/* ================= PAGE 3: CLINICAL INSIGHTS & ARTICLES ================= */}
+        {/* ================= PAGE 3: ARTICLES ================= */}
         {activePage === 'articles' && (
           <div className="page-view articles-page-view">
             <div className="sanctuary-container">
               <header className="page-header">
-                <h1 className="page-title">Articles, Reflections & Mental Health Insights</h1>
-                <p className="page-subtitle">
-                  Compassionate, evidence-informed guidance on anxiety, somatic regulation, emotional balance, 
-                  and personal boundaries authored by {practitionerName}.
-                </p>
+                <h1 className="page-title">{t(sc.articlesHeading) || 'Articles'}</h1>
+                {t(sc.articlesSubtitle) && (
+                  <p className="page-subtitle">{t(sc.articlesSubtitle)}</p>
+                )}
 
-                {/* Category Filter Pills */}
                 {postCategories.length > 1 && (
                   <div className="category-pills-row">
                     {postCategories.map(cat => (
@@ -1145,7 +1234,6 @@ export default function LandingPage({
                 )}
               </header>
 
-              {/* Articles Grid */}
               <div className="articles-grid">
                 {loadingContent ? (
                   <div className="articles-empty-card">
@@ -1161,77 +1249,82 @@ export default function LandingPage({
                 ) : filteredPosts.length === 0 ? (
                   <div className="articles-empty-card">
                     <BookOpen className="w-8 h-8 text-muted mb-2" />
-                    <p>No articles found under "{activePostCategory}".</p>
-                    <span className="empty-subtext">Check back soon as {practitionerName} frequently shares clinical notes and reflections.</span>
+                    <p>No articles published yet.</p>
                   </div>
                 ) : (
-                  filteredPosts.map(post => (
-                    <article
-                      key={post.id}
-                      className="article-card-interactive"
-                      onClick={() => openPostModal(post)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          openPostModal(post);
-                        }
-                      }}
-                      role="button"
-                      tabIndex={0}
-                      aria-label={`Read article: ${post.title}`}
-                    >
-                      <div className="article-card-header">
-                        <span className="article-card-category">{post.category}</span>
-                        <span className="article-card-readtime">
-                          <Clock className="w-3.5 h-3.5" />
-                          <span>{post.readTimeMin || 5} min read</span>
-                        </span>
-                      </div>
-
-                      <h2 className="article-card-title">{post.title}</h2>
-                      <p className="article-card-excerpt">{post.excerpt}</p>
-
-                      <div className="article-card-footer">
-                        <div className="article-author-info">
-                          <span className="author-avatar-dot" />
-                          <span className="author-name-text">{post.authorName || 'Dr. Hana Almaz'}</span>
+                  filteredPosts.map(post => {
+                    const authorDisplay = (post.authorName || '').trim() || practitionerName || practiceTitle;
+                    return (
+                      <article
+                        key={post.id}
+                        className="article-card-interactive"
+                        onClick={() => openPostModal(post)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            openPostModal(post);
+                          }
+                        }}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Read article: ${post.title}`}
+                      >
+                        <div className="article-card-header">
+                          <span className="article-card-category">{post.category}</span>
+                          <span className="article-card-readtime">
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>{post.readTimeMin || 5} min read</span>
+                          </span>
                         </div>
-                        <button type="button" className="article-read-btn" tabIndex={-1} aria-hidden="true">
-                          <span>Read Article</span>
-                          <ChevronDown className="w-3.5 h-3.5 -rotate-90" />
-                        </button>
-                      </div>
-                    </article>
-                  ))
+
+                        <h2 className="article-card-title">{post.title}</h2>
+                        <p className="article-card-excerpt">{post.excerpt}</p>
+
+                        <div className="article-card-footer">
+                          <div className="article-author-info">
+                            {authorDisplay && (
+                              <>
+                                <span className="author-avatar-dot" />
+                                <span className="author-name-text">{authorDisplay}</span>
+                              </>
+                            )}
+                          </div>
+                          <button type="button" className="article-read-btn" tabIndex={-1} aria-hidden="true">
+                            <span>Read Article</span>
+                            <ChevronDown className="w-3.5 h-3.5 -rotate-90" />
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })
                 )}
               </div>
 
-              {/* Discussion CTA */}
-              <div className="page-bottom-cta-strip">
-                <div>
-                  <h3>Have Questions or Facing Similar Challenges?</h3>
-                  <p>Book a confidential session to explore these insights within your own personal life context.</p>
+              {t(sc.articlesCtaHeading) && (
+                <div className="page-bottom-cta-strip">
+                  <div>
+                    <h3>{t(sc.articlesCtaHeading)}</h3>
+                    {t(sc.articlesCtaBody) && <p>{t(sc.articlesCtaBody)}</p>}
+                  </div>
+                  <button type="button" className="btn-primary-action" onClick={onBook}>
+                    {heroPrimaryCta || 'Book an Appointment'}
+                  </button>
                 </div>
-                <button type="button" className="btn-primary-action" onClick={onBook}>
-                  Discuss with {practitionerName}
-                </button>
-              </div>
+              )}
             </div>
           </div>
         )}
 
-        {/* ================= PAGE 4: CLINICAL TOOLS & DOWNLOADS ================= */}
+        {/* ================= PAGE 4: RESOURCES ================= */}
         {activePage === 'resources' && (
           <div className="page-view resources-page-view">
             <div className="sanctuary-container">
               <header className="page-header">
-                <h1 className="page-title">Clinical Tools, Worksheets & Protocols</h1>
-                <p className="page-subtitle">
-                  Complimentary psychoeducational exercises, somatic grounding protocols, and CBT thought records 
-                  freely downloadable to reinforce therapeutic progress and personal growth.
-                </p>
+                <h1 className="page-title">{t(sc.resourcesHeading) || 'Resources'}</h1>
+                {t(sc.resourcesSubtitle) && (
+                  <p className="page-subtitle">{t(sc.resourcesSubtitle)}</p>
+                )}
 
-                {/* Category Filter Tabs */}
                 {materialCategories.length > 1 && (
                   <div className="category-pills-row">
                     {materialCategories.map(cat => (
@@ -1248,11 +1341,10 @@ export default function LandingPage({
                 )}
               </header>
 
-              {/* Materials Grid */}
               <div className="materials-grid">
                 {loadingContent ? (
                   <div className="materials-empty-card">
-                    <p>Loading clinical tools...</p>
+                    <p>Loading resources...</p>
                   </div>
                 ) : contentError ? (
                   <div className="materials-empty-card">
@@ -1264,8 +1356,7 @@ export default function LandingPage({
                 ) : filteredMaterials.length === 0 ? (
                   <div className="materials-empty-card">
                     <FileText className="w-8 h-8 text-muted mb-2" />
-                    <p>No materials currently available under "{activeMaterialCategory}".</p>
-                    <span className="empty-subtext">Clinical resources are updated dynamically from the practice CMS.</span>
+                    <p>No downloadable resources available yet.</p>
                   </div>
                 ) : (
                   filteredMaterials.map(mat => (
@@ -1303,16 +1394,17 @@ export default function LandingPage({
                 )}
               </div>
 
-              {/* Bottom Support CTA */}
-              <div className="page-bottom-cta-strip">
-                <div>
-                  <h3>Need Guided Clinical Support with These Exercises?</h3>
-                  <p>Our 1-on-1 sessions walk you through these protocols step-by-step to achieve deep emotional stabilization.</p>
+              {t(sc.resourcesCtaHeading) && (
+                <div className="page-bottom-cta-strip">
+                  <div>
+                    <h3>{t(sc.resourcesCtaHeading)}</h3>
+                    {t(sc.resourcesCtaBody) && <p>{t(sc.resourcesCtaBody)}</p>}
+                  </div>
+                  <button type="button" className="btn-primary-action" onClick={onBook}>
+                    {heroPrimaryCta || 'Book an Appointment'}
+                  </button>
                 </div>
-                <button type="button" className="btn-primary-action" onClick={onBook}>
-                  Book Consultation
-                </button>
-              </div>
+              )}
             </div>
           </div>
         )}
@@ -1324,20 +1416,24 @@ export default function LandingPage({
               <div className="footer-brand-col">
                 <div className="footer-brand-title">
                   <span className="footer-logo-box">{brandInitials}</span>
-                  <strong>{practiceTitle}</strong>
+                  {practiceTitle && <strong>{practiceTitle}</strong>}
                 </div>
-                <p className="footer-tagline">
-                  {config.bio || 'Compassionate, confidential clinical psychology practice and psychoeducation in Addis Ababa, Ethiopia.'}
-                </p>
-                <p className="footer-location">
-                  <MapPin className="w-4 h-4 text-emerald" aria-hidden="true" />
-                  <span>{locationText}</span>
-                </p>
-                <p className="footer-map-row">
-                  <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="footer-map-link">
-                    Open in Google Maps <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                  </a>
-                </p>
+                {footerTagline && (
+                  <p className="footer-tagline">{footerTagline}</p>
+                )}
+                {locationText && (
+                  <p className="footer-location">
+                    <MapPin className="w-4 h-4 text-emerald" aria-hidden="true" />
+                    <span>{locationText}</span>
+                  </p>
+                )}
+                {mapsUrl && (
+                  <p className="footer-map-row">
+                    <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="footer-map-link">
+                      Open in Google Maps <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    </a>
+                  </p>
+                )}
                 {(config.contactPhone || config.contactEmail) && (
                   <p className="footer-contact-row">
                     {config.contactPhone && <a href={`tel:${config.contactPhone}`}>{config.contactPhone}</a>}
@@ -1348,7 +1444,7 @@ export default function LandingPage({
               </div>
 
               <div className="footer-hours-col">
-                <span className="footer-col-heading">Hours</span>
+                <span className="footer-col-heading">{hoursHeading || 'Hours'}</span>
                 <ul className="footer-hours-list">
                   {workingHoursGroups.map((g, idx) => (
                     <li key={idx}>
@@ -1360,19 +1456,19 @@ export default function LandingPage({
               </div>
 
               <div className="footer-links-col">
-                <span className="footer-col-heading">Sanctuary Pages</span>
+                <span className="footer-col-heading">Pages</span>
                 <ul className="footer-links-list">
                   <li>
-                    <button type="button" onClick={() => navigateTo('sanctuary')}>Sanctuary & Practice</button>
+                    <button type="button" onClick={() => navigateTo('sanctuary')}>Home</button>
                   </li>
                   <li>
-                    <button type="button" onClick={() => navigateTo('workshops')}>Workshops & Masterclasses</button>
+                    <button type="button" onClick={() => navigateTo('workshops')}>Workshops</button>
                   </li>
                   <li>
-                    <button type="button" onClick={() => navigateTo('articles')}>Articles & Insights</button>
+                    <button type="button" onClick={() => navigateTo('articles')}>Articles</button>
                   </li>
                   <li>
-                    <button type="button" onClick={() => navigateTo('resources')}>Clinical Tools & Downloads</button>
+                    <button type="button" onClick={() => navigateTo('resources')}>Resources</button>
                   </li>
                   <li>
                     <button type="button" onClick={onBook} className="footer-book-link">Book an Appointment</button>
@@ -1381,11 +1477,11 @@ export default function LandingPage({
               </div>
 
               <div className="footer-access-col">
-                <span className="footer-col-heading">Practice Care</span>
+                <span className="footer-col-heading">Access</span>
                 <ul className="footer-links-list">
                   <li>
                     <button type="button" onClick={onBook} className="footer-book-link">
-                      Schedule Consultation
+                      Schedule Appointment
                     </button>
                   </li>
                   <li>
@@ -1394,8 +1490,8 @@ export default function LandingPage({
                     </a>
                   </li>
                   <li>
-                    <a href="/admin/" className="footer-portal-link">
-                      Practitioner Portal
+                    <a href="/adminme/" className="footer-portal-link">
+                      Practice Admin
                     </a>
                   </li>
                 </ul>
@@ -1404,7 +1500,7 @@ export default function LandingPage({
 
             <div className="footer-bottom-bar">
               <p>
-                &copy; {CURRENT_YEAR} {practiceTitle}. {practitionerCredentials} · Addis Ababa, Ethiopia.
+                &copy; {CURRENT_YEAR} {[practiceTitle, practitionerCredentials, cityText].filter(Boolean).join(' · ')}
               </p>
               <p className="footer-version-tag">
                 v{appVersion.version} · Git #{appVersion.gitCommit}
@@ -1453,7 +1549,7 @@ export default function LandingPage({
                   }}
                 >
                   <Calendar className="w-4 h-4 mr-2" />
-                  <span>Reserve Seat / Consultation</span>
+                  <span>Book an Appointment</span>
                 </button>
                 <button
                   type="button"
@@ -1509,15 +1605,19 @@ export default function LandingPage({
               {selectedPost.title}
             </h1>
 
-            <div className="article-modal-author">
-              <div className="author-avatar-img">
-                {selectedPost.authorName ? selectedPost.authorName.charAt(0) : 'H'}
+            {((selectedPost.authorName || '').trim() || practitionerName || practiceTitle) && (
+              <div className="article-modal-author">
+                <div className="author-avatar-img">
+                  {((selectedPost.authorName || '').trim() || practitionerName || practiceTitle).charAt(0).toUpperCase()}
+                </div>
+                <div>
+                  <strong>{(selectedPost.authorName || '').trim() || practitionerName || practiceTitle}</strong>
+                  {(practitionerCredentials || cityText) && (
+                    <span>{[practitionerCredentials, cityText].filter(Boolean).join(' · ')}</span>
+                  )}
+                </div>
               </div>
-              <div>
-                <strong>{selectedPost.authorName || 'Dr. Hana Almaz'}</strong>
-                <span>Clinical Psychologist · Addis Ababa</span>
-              </div>
-            </div>
+            )}
 
             {selectedPost.coverImageUrl && (
               <div className="article-modal-cover">
@@ -1531,8 +1631,12 @@ export default function LandingPage({
 
             <footer className="article-modal-footer">
               <div className="article-footer-cta">
-                <h3>Reflecting on this article?</h3>
-                <p>Private 1-on-1 therapeutic consultations with {practitionerName} are available at {locationText}.</p>
+                <h3>Would you like to discuss this further?</h3>
+                <p>
+                  {locationText
+                    ? `In-person appointments are available at ${locationText}.`
+                    : 'In-person appointments are available.'}
+                </p>
               </div>
               <div className="article-footer-actions">
                 <button
@@ -1544,7 +1648,7 @@ export default function LandingPage({
                   }}
                 >
                   <Calendar className="w-4 h-4 mr-2" />
-                  <span>Book Consultation with {practitionerName}</span>
+                  <span>{heroPrimaryCta || 'Book an Appointment'}</span>
                 </button>
                 <button
                   type="button"
@@ -1562,7 +1666,7 @@ export default function LandingPage({
       {/* PWA iOS installation hint toast */}
       {showIosTip && (
         <div className="pwa-toast-ios" role="alert">
-          <span>To install {practiceTitle} on iOS: tap Safari Share (⎋), then "Add to Home Screen" (⊞).</span>
+          <span>To install on iOS: tap Safari Share (⎋), then "Add to Home Screen" (⊞).</span>
           <button
             type="button"
             onClick={() => setShowIosTip(false)}

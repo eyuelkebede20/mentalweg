@@ -9,6 +9,9 @@ import { publicRoutes } from './routes/public';
 import { patientRoutes } from './routes/patient';
 import { getAppVersionInfo } from './utils/version';
 import { getUploadsDir } from './utils/paths';
+import { getSettings, type Settings } from './services/settings.service';
+import { formatProviderLabels, interpolateSiteTokens } from './utils/siteTokens';
+import { computeSchedulingFeeCents } from './services/hold.service';
 
 // Google Identity Services (patient sign-in) is the only third-party script/frame.
 // 'unsafe-inline' for styles is needed by React style attributes; scripts stay strict.
@@ -27,6 +30,154 @@ const CONTENT_SECURITY_POLICY = [
   "form-action 'self'",
   "frame-ancestors 'none'",
 ].join('; ');
+
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#x27;');
+}
+
+export function sanitizeHexColor(hex: string | undefined | null, fallback: string): string {
+  const trimmed = (hex || '').trim();
+  return /^#[0-9a-fA-F]{3,8}$/.test(trimmed) ? trimmed : fallback;
+}
+
+function buildTokenValues(settings: Settings) {
+  const duration = settings.durationsOffered?.[0] ?? 60;
+  const fee = Math.round(
+    computeSchedulingFeeCents(settings.hourlyRateEtb, duration, settings.schedulingFeePercent) / 100
+  );
+  return {
+    practice: settings.practiceName,
+    practitioner: settings.practitionerName,
+    city: settings.siteContent?.city || '',
+    location: settings.locationText,
+    duration,
+    rate: settings.hourlyRateEtb,
+    fee,
+    providers: formatProviderLabels(settings.paymentAccounts),
+  };
+}
+
+export function injectSettingsIntoHtml(
+  html: string,
+  settings: Settings,
+  mode: 'public' | 'admin'
+): string {
+  const practiceName = (settings.practiceName || '').trim() || 'My Practice';
+  const tokens = buildTokenValues(settings);
+  const suffix = interpolateSiteTokens(settings.siteContent?.pageTitleSuffix, tokens).trim();
+  const title = mode === 'admin'
+    ? `${practiceName} · Admin`
+    : (suffix ? `${practiceName} · ${suffix}` : practiceName);
+
+  const rawDescription = mode === 'admin'
+    ? `Practice management portal for ${practiceName}.`
+    : (
+        interpolateSiteTokens(settings.siteContent?.metaDescription, tokens).trim() ||
+        settings.bio.trim() ||
+        practiceName
+      );
+
+  const themeColor = sanitizeHexColor(
+    settings.accentColor,
+    mode === 'admin' ? '#121816' : '#2f6b5c'
+  );
+  const appShortTitle = mode === 'admin'
+    ? `${practiceName.slice(0, 12)} Admin`
+    : practiceName.slice(0, 24);
+
+  const escTitle = escapeHtml(title);
+  const escDesc = escapeHtml(rawDescription);
+  const escPractice = escapeHtml(practiceName);
+  const escTheme = escapeHtml(themeColor);
+  const escShortTitle = escapeHtml(appShortTitle);
+
+  let out = html;
+  out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escTitle}</title>`);
+  out = out.replace(
+    /<meta\b[^>]*\bname=["']description["'][^>]*>/i,
+    `<meta name="description" content="${escDesc}" />`
+  );
+  out = out.replace(
+    /<meta\b[^>]*\bproperty=["']og:site_name["'][^>]*>/i,
+    `<meta property="og:site_name" content="${escPractice}" />`
+  );
+  out = out.replace(
+    /<meta\b[^>]*\bproperty=["']og:title["'][^>]*>/i,
+    `<meta property="og:title" content="${escTitle}" />`
+  );
+  out = out.replace(
+    /<meta\b[^>]*\bproperty=["']og:description["'][^>]*>/i,
+    `<meta property="og:description" content="${escDesc}" />`
+  );
+  out = out.replace(
+    /<meta\b[^>]*\bname=["']theme-color["'][^>]*>/i,
+    `<meta name="theme-color" content="${escTheme}" />`
+  );
+  out = out.replace(
+    /<meta\b[^>]*\bname=["']apple-mobile-web-app-title["'][^>]*>/i,
+    `<meta name="apple-mobile-web-app-title" content="${escShortTitle}" />`
+  );
+
+  return out;
+}
+
+export function buildDynamicManifest(settings: Settings, mode: 'public' | 'admin') {
+  const practiceName = (settings.practiceName || '').trim() || 'My Practice';
+  const tokens = buildTokenValues(settings);
+  const suffix = interpolateSiteTokens(settings.siteContent?.pageTitleSuffix, tokens).trim();
+  const themeColor = sanitizeHexColor(
+    settings.accentColor,
+    mode === 'admin' ? '#121816' : '#2f6b5c'
+  );
+
+  if (mode === 'admin') {
+    return {
+      name: `${practiceName} · Admin`,
+      short_name: `${practiceName.slice(0, 12)} Admin`,
+      description: `Practice management portal for ${practiceName}.`,
+      theme_color: themeColor,
+      background_color: '#121816',
+      display: 'standalone',
+      orientation: 'portrait-primary',
+      start_url: '/adminme/',
+      scope: '/adminme/',
+      icons: [
+        { src: '/adminme/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/adminme/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: '/adminme/pwa-maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        { src: '/adminme/apple-touch-icon.png', sizes: '180x180', type: 'image/png', purpose: 'any' },
+      ],
+    };
+  }
+
+  const description =
+    interpolateSiteTokens(settings.siteContent?.metaDescription, tokens).trim() ||
+    settings.bio.trim() ||
+    practiceName;
+
+  return {
+    name: suffix ? `${practiceName} · ${suffix}` : practiceName,
+    short_name: practiceName.slice(0, 24),
+    description,
+    theme_color: themeColor,
+    background_color: '#fbfaf8',
+    display: 'standalone',
+    orientation: 'portrait-primary',
+    start_url: '/',
+    scope: '/',
+    icons: [
+      { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/pwa-maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      { src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png', purpose: 'any' },
+    ],
+  };
+}
 
 function redactSensitiveUrl(url?: string): string {
   if (!url) return '';
@@ -126,6 +277,66 @@ export async function buildApp() {
     };
   });
 
+  // Dynamic Web App Manifests from settings
+  app.get('/manifest.webmanifest', async (_req, reply) => {
+    const settings = await getSettings();
+    reply.header('Cache-Control', 'no-cache, no-store, must-revalidate');
+    reply.type('application/manifest+json; charset=utf-8');
+    return JSON.stringify(buildDynamicManifest(settings, 'public'));
+  });
+
+  app.get('/adminme/manifest.webmanifest', async (_req, reply) => {
+    const settings = await getSettings();
+    reply.header('Cache-Control', 'no-cache, no-store, must-revalidate');
+    reply.type('application/manifest+json; charset=utf-8');
+    return JSON.stringify(buildDynamicManifest(settings, 'admin'));
+  });
+
+  // Dynamic HTML entrypoints (injects title, description, og tags, theme-color from settings)
+  const findAdminIndex = () => {
+    const candidates = [
+      path.join(__dirname, '../admin/dist/index.html'),
+      path.join(__dirname, 'admin/index.html'),
+      path.join(__dirname, 'client/adminme/index.html'),
+      path.join(__dirname, 'client/admin/index.html'),
+      path.join(process.cwd(), 'admin/dist/index.html'),
+    ];
+    return candidates.find(p => fs.existsSync(p));
+  };
+
+  const findPublicIndex = () => {
+    const candidates = [
+      path.join(__dirname, '../public-app/dist/index.html'),
+      path.join(__dirname, 'public/index.html'),
+      path.join(__dirname, 'client/index.html'),
+      path.join(process.cwd(), 'public-app/dist/index.html'),
+    ];
+    return candidates.find(p => fs.existsSync(p));
+  };
+
+  const sendDynamicIndex = async (reply: any, mode: 'public' | 'admin') => {
+    const indexPath = mode === 'admin' ? findAdminIndex() : findPublicIndex();
+    if (!indexPath || !fs.existsSync(indexPath)) {
+      if (mode === 'admin') {
+        return reply.status(503).send({
+          error: 'Admin application not built. Run "npm run build --prefix admin" or access the admin dev server at http://localhost:5174/adminme/.',
+        });
+      }
+      return reply.status(404).send({ error: 'Not Found' });
+    }
+    const rawHtml = fs.readFileSync(indexPath, 'utf8');
+    const settings = await getSettings();
+    const html = injectSettingsIntoHtml(rawHtml, settings, mode);
+    reply.header('Cache-Control', 'no-cache, no-store, must-revalidate');
+    reply.type('text/html; charset=utf-8');
+    return reply.send(html);
+  };
+
+  app.get('/', async (_req, reply) => sendDynamicIndex(reply, 'public'));
+  app.get('/index.html', async (_req, reply) => sendDynamicIndex(reply, 'public'));
+  app.get('/adminme/', async (_req, reply) => sendDynamicIndex(reply, 'admin'));
+  app.get('/adminme/index.html', async (_req, reply) => sendDynamicIndex(reply, 'admin'));
+
   // Serve public CMS uploads (receipt screenshots are stored separately in private-receipts/)
   const uploadsDir = getUploadsDir();
   app.register(require('@fastify/static'), {
@@ -137,7 +348,7 @@ export async function buildApp() {
     },
   });
 
-  // 1. Serve admin app at obfuscated /adminme/ path (Must register before root / to prevent prefix shadowing)
+  // 1. Serve admin app assets at obfuscated /adminme/ path (Must register before root / to prevent prefix shadowing)
   const adminDistCandidates = [
     path.join(__dirname, '../admin/dist'),
     path.join(__dirname, 'admin'),
@@ -150,28 +361,29 @@ export async function buildApp() {
     app.register(require('@fastify/static'), {
       root: adminDist,
       prefix: '/adminme/',
+      index: false,
       decorateReply: false,
     });
   }
 
   // 2. Canonical trailing slash for /adminme; do not expose or redirect legacy /admin or /amdin
-  app.get('/adminme', async (req, reply) => {
+  app.get('/adminme', async (_req, reply) => {
     return reply.redirect('/adminme/');
   });
-  app.get('/admin', async (req, reply) => {
+  app.get('/admin', async (_req, reply) => {
     return reply.status(404).send({ error: 'Not Found' });
   });
-  app.get('/admin/*', async (req, reply) => {
+  app.get('/admin/*', async (_req, reply) => {
     return reply.status(404).send({ error: 'Not Found' });
   });
-  app.get('/amdin', async (req, reply) => {
+  app.get('/amdin', async (_req, reply) => {
     return reply.status(404).send({ error: 'Not Found' });
   });
-  app.get('/amdin/*', async (req, reply) => {
+  app.get('/amdin/*', async (_req, reply) => {
     return reply.status(404).send({ error: 'Not Found' });
   });
 
-  // 3. Serve public app at root /
+  // 3. Serve public app assets at root /
   const publicDistCandidates = [
     path.join(__dirname, '../public-app/dist'),
     path.join(__dirname, 'public'),
@@ -182,6 +394,7 @@ export async function buildApp() {
   if (publicDist) {
     app.register(require('@fastify/static'), {
       root: publicDist,
+      index: false,
       prefix: '/',
     });
   }
@@ -196,35 +409,11 @@ export async function buildApp() {
     }
 
     if (url.startsWith('/adminme')) {
-      const adminIndexCandidates = [
-        path.join(__dirname, '../admin/dist/index.html'),
-        path.join(__dirname, 'admin/index.html'),
-        path.join(__dirname, 'client/adminme/index.html'),
-        path.join(__dirname, 'client/admin/index.html'),
-        path.join(process.cwd(), 'admin/dist/index.html'),
-      ];
-      const adminIndex = adminIndexCandidates.find(p => fs.existsSync(p));
-      if (adminIndex && fs.existsSync(adminIndex)) {
-        reply.type('text/html');
-        return fs.createReadStream(adminIndex);
-      }
-      return reply.status(503).send({
-        error: 'Admin application not built. Run "npm run build --prefix admin" or access the admin dev server at http://localhost:5174/adminme/.'
-      });
+      return sendDynamicIndex(reply, 'admin');
     }
 
     if (!url.startsWith('/api') && !url.startsWith('/auth') && !url.startsWith('/uploads')) {
-      const publicIndexCandidates = [
-        path.join(__dirname, '../public-app/dist/index.html'),
-        path.join(__dirname, 'public/index.html'),
-        path.join(__dirname, 'client/index.html'),
-        path.join(process.cwd(), 'public-app/dist/index.html'),
-      ];
-      const publicIndex = publicIndexCandidates.find(p => fs.existsSync(p));
-      if (publicIndex && fs.existsSync(publicIndex)) {
-        reply.type('text/html');
-        return fs.createReadStream(publicIndex);
-      }
+      return sendDynamicIndex(reply, 'public');
     }
 
     return reply.status(404).send({ error: 'Not Found' });

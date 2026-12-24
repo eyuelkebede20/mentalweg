@@ -24,9 +24,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'push-sw.js'],
       manifest: {
-        name: 'YerasWEg · Clinical CMS',
-        short_name: 'YW Admin',
-        description: 'Clinical management portal: appointments, client records, and telebirr financial tracking.',
+        name: 'Practice Admin',
+        short_name: 'Admin',
+        description: 'Practice management portal: appointments, client records, and fee tracking.',
         theme_color: '#121816',
         background_color: '#121816',
         display: 'standalone',

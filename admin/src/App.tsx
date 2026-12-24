@@ -13,6 +13,7 @@ import VersionBadge from './components/VersionBadge';
 import AdminLogin from './components/AdminLogin';
 import { ThemeProvider } from './context/ThemeContext';
 import { usePwaInstall } from './utils/usePwaInstall';
+import { deriveBrandInitials } from '../../src/utils/siteTokens';
 import { Calendar, Clock, Users, UserPlus, DollarSign, Settings as SettingsIcon, BookOpen, Download, X, LogOut } from 'lucide-react';
 
 // Escape closes the topmost open modal. Every modal backdrop already closes on click,
@@ -30,11 +31,21 @@ function useEscapeClosesModals() {
   }, []);
 }
 
-function Navigation({ onLogout }: { onLogout: () => void }) {
+function Navigation({
+  onLogout,
+  practiceName,
+  practitionerName,
+}: {
+  onLogout: () => void;
+  practiceName: string;
+  practitionerName: string;
+}) {
   const location = useLocation();
   const { canInstall, promptInstall } = usePwaInstall();
   const [showIosTip, setShowIosTip] = useState(false);
   const [pendingPatientsCount, setPendingPatientsCount] = useState(0);
+  const brandTitle = practiceName || 'Practice Admin';
+  const brandInitials = deriveBrandInitials(brandTitle);
 
   useEffect(() => {
     const fetchPending = () => {
@@ -91,11 +102,11 @@ function Navigation({ onLogout }: { onLogout: () => void }) {
         <div>
           <div className="sidebar-brand">
             <div className="brand-logo" aria-hidden="true">
-              YW
+              {brandInitials}
             </div>
             <div>
-              <h2 className="brand-title">YerasWEg</h2>
-              <span className="brand-badge">Clinical CMS</span>
+              <h2 className="brand-title">{brandTitle}</h2>
+              <span className="brand-badge">Practice Admin</span>
             </div>
           </div>
 
@@ -149,10 +160,10 @@ function Navigation({ onLogout }: { onLogout: () => void }) {
                   setTimeout(() => setShowIosTip(false), 8000);
                 }
               }}
-              title="Install YerasWEg Clinical CMS app to your home screen or desktop"
+              title="Install Practice Admin app to your home screen or desktop"
             >
               <Download className="w-3.5 h-3.5 mr-1.5" />
-              <span>Install Clinical App</span>
+              <span>Install App</span>
             </button>
           )}
 
@@ -169,7 +180,7 @@ function Navigation({ onLogout }: { onLogout: () => void }) {
             <span style={{ fontSize: '11px', color: 'var(--mut)', fontWeight: 600 }}>THEME</span>
             <ThemeToggle compact />
           </div>
-          <ProfileSwitcher />
+          <ProfileSwitcher practitionerName={practitionerName} practiceName={practiceName} />
           <button
             type="button"
             onClick={onLogout}
@@ -199,10 +210,10 @@ function Navigation({ onLogout }: { onLogout: () => void }) {
       {/* Mobile Phone Top Header */}
       <header className="mobile-top-header">
         <div className="mobile-brand">
-          <div className="brand-logo-sm" aria-hidden="true" style={{ background: 'var(--acc)' }}>YW</div>
+          <div className="brand-logo-sm" aria-hidden="true" style={{ background: 'var(--acc)' }}>{brandInitials}</div>
           <div>
-            <h2 className="mobile-brand-title">YerasWEg</h2>
-            <span className="mobile-brand-badge">Clinical CMS</span>
+            <h2 className="mobile-brand-title">{brandTitle}</h2>
+            <span className="mobile-brand-badge">Practice Admin</span>
           </div>
         </div>
         <div className="mobile-header-actions">
@@ -290,6 +301,8 @@ function Navigation({ onLogout }: { onLogout: () => void }) {
 export default function App() {
   useEscapeClosesModals();
   const [authState, setAuthState] = useState<'loading' | 'unauthenticated' | 'authenticated'>('loading');
+  const [practiceName, setPracticeName] = useState('');
+  const [practitionerName, setPractitionerName] = useState('');
 
   useEffect(() => {
     fetch('/auth/me')
@@ -301,6 +314,22 @@ export default function App() {
         setAuthState('unauthenticated');
       });
   }, []);
+
+  useEffect(() => {
+    if (authState !== 'authenticated') return;
+    fetch('/api/admin/settings')
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (data && typeof data === 'object') {
+          if (data.practiceName) {
+            setPracticeName(data.practiceName);
+            document.title = `${data.practiceName} · Admin`;
+          }
+          if (data.practitionerName !== undefined) setPractitionerName(data.practitionerName || '');
+        }
+      })
+      .catch(() => {});
+  }, [authState]);
 
   const [isOffline, setIsOffline] = useState(typeof navigator !== 'undefined' && !navigator.onLine);
 
@@ -348,7 +377,11 @@ export default function App() {
     <ThemeProvider>
       <BrowserRouter basename="/adminme">
         <div className="app-layout">
-          <Navigation onLogout={handleLogout} />
+          <Navigation
+            onLogout={handleLogout}
+            practiceName={practiceName}
+            practitionerName={practitionerName}
+          />
           <main className="main-content">
             {isOffline && (
               <div role="status" className="status-banner-warning">

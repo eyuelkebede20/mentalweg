@@ -30,8 +30,8 @@ const envSchema = z.object({
     },
     z.string().url()
   ).default('http://localhost:3000'),
-  SESSION_SECRET: z.string().min(16).default('yerasweg-default-session-secret-change-in-production-32chars'),
-  SMTP_HOST: z.string().default('mail.senaycreatives.com'),
+  SESSION_SECRET: z.string().min(16).default('default-dev-session-secret-change-in-production-32chars'),
+  SMTP_HOST: z.string().default(''),
   SMTP_PORT: z.coerce.number().int().default(587),
   SMTP_USER: z.string().default(''),
   SMTP_PASS: z.string().default(''),
@@ -42,8 +42,11 @@ const envSchema = z.object({
   BACKUP_KEY: z.preprocess(v => (v === '' ? undefined : v), z.string().min(32).optional()),
   BACKUP_DIR: z.preprocess(v => (v === '' ? undefined : v), z.string().optional()),
   BACKUP_KEEP: z.coerce.number().int().min(1).default(14),
-  VERIFIER_BASE_URL: z.string().url().default('https://verifier.senaycreatives.com'),
-  VERIFIER_API_KEY: z.string().default('placeholder-verifier-key'),
+  VERIFIER_BASE_URL: z.preprocess(
+    v => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().url().optional()
+  ),
+  VERIFIER_API_KEY: z.string().default(''),
   DATA_DIR: z.string().default('./data'),
   TURNSTILE_SECRET: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),
@@ -52,7 +55,7 @@ const envSchema = z.object({
   ADMIN_INITIAL_PASSWORD: z.string().min(6).optional(),
 });
 
-export const DEFAULT_SESSION_SECRET = 'yerasweg-default-session-secret-change-in-production-32chars';
+export const DEFAULT_SESSION_SECRET = 'default-dev-session-secret-change-in-production-32chars';
 
 const parsedEnv = envSchema.safeParse(process.env);
 

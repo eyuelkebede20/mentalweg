@@ -173,7 +173,7 @@ export const postsTable = sqliteTable('posts', {
   excerpt: text('excerpt'),
   content: text('content').notNull(),
   category: text('category').notNull().default('Therapy & Insights'),
-  authorName: text('author_name').notNull().default('Dr. Hana Almaz'),
+  authorName: text('author_name').notNull().default(''),
   coverImageUrl: text('cover_image_url'),
   readTimeMin: integer('read_time_min').notNull().default(4),
   published: integer('published', { mode: 'boolean' }).notNull().default(true),

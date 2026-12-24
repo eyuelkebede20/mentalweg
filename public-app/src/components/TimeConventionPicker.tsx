@@ -26,7 +26,7 @@ export default function TimeConventionPicker({ currentPref, onSelect, onBack }: 
         <div className="step-top-nav">
           <button type="button" className="text-back-button" onClick={onBack}>
             <ArrowLeft className="w-4 h-4" />
-            <span>Back to Sanctuary Overview</span>
+            <span>Back to overview</span>
           </button>
         </div>
 
@@ -34,8 +34,7 @@ export default function TimeConventionPicker({ currentPref, onSelect, onBack }: 
           <span className="step-eyebrow-chip">Step 1 of 3 · Time Convention Preference</span>
           <h1 className="step-main-title">How Would You Like Your Session Time Displayed?</h1>
           <p className="step-subtitle">
-            Dr. Hana’s private practice conducts individual 1-hour in-person consultations in Addis Ababa.
-            Choose the clock convention most intuitive for your schedule. We remember this choice for future visits.
+            Appointments are conducted individually in person. Choose the clock convention most intuitive for your schedule. We remember this choice for future visits.
           </p>
         </div>
       </div>
@@ -71,11 +70,11 @@ export default function TimeConventionPicker({ currentPref, onSelect, onBack }: 
 
           <p className="time-desc">
             The traditional 12-hour daytime cycle starting at sunrise (6:00 AM Gregorian is 12:00 morning).
-            Standard and intuitive for local daily life in Addis Ababa.
+            Standard and intuitive for local daily life.
           </p>
 
           <div className="convention-sample-box">
-            <span className="sample-label">Sample Clinic Hours:</span>
+            <span className="sample-label">Sample Hours:</span>
             <div className="sample-times-list">
               <div className="sample-row">
                 <span className="sample-period">Morning:</span>
@@ -134,7 +133,7 @@ export default function TimeConventionPicker({ currentPref, onSelect, onBack }: 
           </p>
 
           <div className="convention-sample-box">
-            <span className="sample-label">Sample Clinic Hours:</span>
+            <span className="sample-label">Sample Hours:</span>
             <div className="sample-times-list">
               <div className="sample-row">
                 <span className="sample-period">Morning:</span>

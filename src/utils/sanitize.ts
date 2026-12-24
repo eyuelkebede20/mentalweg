@@ -47,7 +47,7 @@ export function normalizeEthiopianPhone(input: unknown): string {
 
   // Must now start with 9 or 7 and be 9 digits long (e.g., 911234567 or 712345678)
   if (!/^[97]\d{8}$/.test(digits)) {
-    throw new Error('Please enter a valid Ethiopian mobile number (e.g. 0911234567 or 0712345678)');
+    throw new Error('Please enter a valid Ethiopian mobile number (e.g. 09XXXXXXXX or 07XXXXXXXX)');
   }
 
   return `+251${digits}`;

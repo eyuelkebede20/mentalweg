@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { interpolateSiteTokens } from '../../../src/utils/siteTokens';
 import { 
   ShieldCheck, 
   Calendar, 
@@ -49,8 +50,12 @@ interface ClientPortalData {
   };
   practice: {
     practiceName: string;
+    practitionerName?: string;
     locationText: string;
     bio: string;
+    siteContent?: {
+      verifiedPortalNotice?: string;
+    };
   };
   sessions: ClientSession[];
 }
@@ -165,8 +170,8 @@ export default function ClientPortal({
       <div className="portal-container" style={{ minHeight: '80vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ textAlign: 'center', padding: '2rem' }}>
           <RefreshCw className="w-8 h-8 animate-spin" style={{ color: 'var(--acc)', margin: '0 auto 1rem' }} />
-          <h2 style={{ fontSize: '18px', margin: '0 0 6px', color: 'var(--ink)' }}>Connecting to Verified Client Sanctuary...</h2>
-          <p style={{ color: 'var(--mut)', fontSize: '14px', margin: 0 }}>Retrieving your clinical appointment schedule</p>
+          <h2 style={{ fontSize: '18px', margin: '0 0 6px', color: 'var(--ink)' }}>Opening your appointments...</h2>
+          <p style={{ color: 'var(--mut)', fontSize: '14px', margin: 0 }}>Retrieving your appointment schedule</p>
         </div>
       </div>
     );
@@ -207,6 +212,11 @@ export default function ClientPortal({
   }
 
   const { client, policy, practice, sessions } = data;
+  const contactOwner = (practice.practitionerName || '').trim() || 'the practice';
+  const verifiedNotice = interpolateSiteTokens(practice.siteContent?.verifiedPortalNotice, {
+    practice: practice.practiceName,
+    practitioner: practice.practitionerName,
+  }).trim();
 
   return (
     <div className="portal-page" style={{ maxWidth: '840px', margin: '0 auto', padding: '2rem 1.25rem 4rem' }}>
@@ -255,6 +265,9 @@ export default function ClientPortal({
           <p style={{ margin: 0, color: 'var(--mut)', fontSize: '13px' }}>
             Client ID: <span style={{ fontFamily: 'monospace', fontWeight: 600, color: 'var(--ink)' }}>{client.publicId}</span> · Phone: {client.phoneE164}
           </p>
+          {verifiedNotice && (
+            <p style={{ margin: '6px 0 0', color: 'var(--mut)', fontSize: '13px' }}>{verifiedNotice}</p>
+          )}
         </div>
 
         <div style={{ textAlign: 'right' }}>
@@ -289,7 +302,7 @@ export default function ClientPortal({
             <Calendar className="w-5 h-5 text-acc" /> Upcoming Appointments ({sessions.length})
           </h2>
           <span style={{ fontSize: '12px', color: 'var(--mut)' }}>
-            Schedule synced with therapist
+            Schedule up to date
           </span>
         </div>
 
@@ -305,7 +318,7 @@ export default function ClientPortal({
             <Calendar className="w-10 h-10" style={{ color: 'var(--mut)', margin: '0 auto 12px', opacity: 0.5 }} />
             <h3 style={{ fontSize: '16px', margin: '0 0 6px', color: 'var(--ink)' }}>No Upcoming Sessions</h3>
             <p style={{ margin: 0, fontSize: '13px' }}>
-              You do not have any active appointments booked at this time. Please contact Dr. Hana to schedule your next session.
+              You do not have any active appointments booked at this time. Please contact {contactOwner} to schedule your next session.
             </p>
           </div>
         ) : (
@@ -404,7 +417,7 @@ export default function ClientPortal({
                       <div>
                         <strong>Rescheduling & Cancellation Inactive Online</strong>
                         <p style={{ margin: '2px 0 0' }}>
-                          This appointment is scheduled in less than {policy.rescheduleLeadTimeDays} days. Self-service adjustments are locked to maintain therapeutic availability. Please contact Dr. Hana directly for any urgent adjustments.
+                          This appointment is scheduled in less than {policy.rescheduleLeadTimeDays} days. Self-service adjustments are locked. Please contact {contactOwner} directly for any urgent adjustments.
                         </p>
                       </div>
                     </div>
@@ -426,21 +439,23 @@ export default function ClientPortal({
         gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
         gap: '20px'
       }}>
-        <div>
-          <h4 style={{ fontSize: '14px', margin: '0 0 6px', color: 'var(--ink)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <MapPin className="w-4 h-4 text-acc" /> In-Person Practice Location
-          </h4>
-          <p style={{ margin: 0, fontSize: '13px', color: 'var(--mut)', lineHeight: 1.5 }}>
-            {practice.locationText || 'Bulgaria area, near the African Union, Addis Ababa'}
-          </p>
-        </div>
+        {practice.locationText && (
+          <div>
+            <h4 style={{ fontSize: '14px', margin: '0 0 6px', color: 'var(--ink)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <MapPin className="w-4 h-4 text-acc" /> In-Person Practice Location
+            </h4>
+            <p style={{ margin: 0, fontSize: '13px', color: 'var(--mut)', lineHeight: 1.5 }}>
+              {practice.locationText}
+            </p>
+          </div>
+        )}
 
         <div>
           <h4 style={{ fontSize: '14px', margin: '0 0 6px', color: 'var(--ink)', display: 'flex', alignItems: 'center', gap: '6px' }}>
             <Phone className="w-4 h-4 text-acc" /> Need Direct Assistance?
           </h4>
           <p style={{ margin: 0, fontSize: '13px', color: 'var(--mut)', lineHeight: 1.5 }}>
-            For late changes, cancellations, or urgent concerns, please reach out directly via your registered clinical contact number.
+            For late changes, cancellations, or urgent concerns, please reach out directly via your registered contact number.
           </p>
         </div>
       </div>
@@ -497,7 +512,7 @@ export default function ClientPortal({
                     {rescheduleSuccessMessage}
                   </h4>
                   <p style={{ color: 'var(--mut)', fontSize: '13px' }}>
-                    Your therapist has been notified and your schedule has been updated.
+                    The practice has been notified and your schedule has been updated.
                   </p>
                 </div>
               ) : (
@@ -515,12 +530,12 @@ export default function ClientPortal({
                   {loadingSlots ? (
                     <div style={{ textAlign: 'center', padding: '2.5rem 0', color: 'var(--mut)' }}>
                       <RefreshCw className="w-6 h-6 animate-spin" style={{ color: 'var(--acc)', margin: '0 auto 8px' }} />
-                      <p style={{ fontSize: '13px', margin: 0 }}>Searching available clinical slots...</p>
+                      <p style={{ fontSize: '13px', margin: 0 }}>Searching available slots...</p>
                     </div>
                   ) : availableSlots.length === 0 ? (
                     <div style={{ textAlign: 'center', padding: '2rem', border: '1px dashed var(--line)', borderRadius: '10px', color: 'var(--mut)' }}>
                       <p style={{ margin: 0, fontSize: '13px' }}>
-                        No open slots found in the next {policy.rescheduleWindowWeeks} weeks. Please contact Dr. Hana directly.
+                        No open slots found in the next {policy.rescheduleWindowWeeks} weeks. Please contact {contactOwner} directly.
                       </p>
                     </div>
                   ) : (

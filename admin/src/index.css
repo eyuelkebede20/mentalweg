@@ -4,7 +4,7 @@ html[data-theme="light"] {
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
   
-  /* Restrained Clinical Palette (YerasWEg Light) */
+  /* Restrained Clinical Palette (Light) */
   --bg: #f4f6f5;
   --card: #ffffff;
   --card-elevated: #ffffff;

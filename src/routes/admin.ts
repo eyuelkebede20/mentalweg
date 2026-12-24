@@ -16,7 +16,7 @@ import {
   materialsTable
 } from '../db/schema';
 import { eq, and, ne, gte, lt, desc, isNull, sql, inArray } from 'drizzle-orm';
-import { getSettings, updateSettings, normalizeVerifierBaseUrl, SettingsSchema } from '../services/settings.service';
+import { getSettings, updateSettings, normalizeVerifierBaseUrl, SettingsSchema, SiteContentSchema } from '../services/settings.service';
 import { gregorianMonth, ethiopianMonth, groupByMonth } from '../utils/calendarMonth';
 import { sanitizeText, sanitizeEmail, normalizeEthiopianPhone, calculatePaymentTiming } from '../utils/sanitize';
 import { sendEmail, sendPatientApprovalEmail, buildPatientSetPasswordEmail } from '../services/email.service';
@@ -93,6 +93,7 @@ export async function adminRoutes(app: FastifyInstance) {
   const handleUpdateSettings = async (req: any, reply: any) => {
     try {
       const partialSchema = SettingsSchema.partial().extend({
+        siteContent: SiteContentSchema.partial().optional(),
         clearVerifierApiKey: z.boolean().optional(),
       });
       const parsed = partialSchema.safeParse(req.body);
@@ -127,7 +128,13 @@ export async function adminRoutes(app: FastifyInstance) {
   app.post('/api/admin/verifier/test', async (req, reply) => {
     const { baseUrl, apiKey } = (req.body as any) || {};
     const settings = await getSettings().catch(() => null);
-    const targetUrl = normalizeVerifierBaseUrl(baseUrl || settings?.verifierBaseUrl || env.VERIFIER_BASE_URL || 'https://verifier.senaycreatives.com');
+    const targetUrl = normalizeVerifierBaseUrl(baseUrl || settings?.verifierBaseUrl);
+    if (!targetUrl) {
+      return reply.status(400).send({
+        success: false,
+        error: 'Verifier Base URL is not configured.',
+      });
+    }
     const key = (typeof apiKey === 'string' && apiKey.trim()
       ? apiKey
       : (settings?.verifierApiKey || env.VERIFIER_API_KEY || '')).trim();
@@ -1446,8 +1453,8 @@ export async function adminRoutes(app: FastifyInstance) {
 
     const { session, client } = row;
     const settings = await getSettings();
-    const practiceName = settings.practiceName || 'YerasWEg Practice';
-    const location = settings.locationText || 'Bulgaria area, near African Union, Addis Ababa';
+    const practiceName = (settings.practiceName || '').trim();
+    const location = (settings.locationText || '').trim();
 
     const sessionDate = new Date(session.startUtc);
     const timeStr = sessionDate.toLocaleTimeString('en-US', {
@@ -1469,7 +1476,17 @@ export async function adminRoutes(app: FastifyInstance) {
       }
 
       const emailSubject = `Appointment Reminder - ${dateStr} at ${timeStr}`;
-      const emailBody = `Dear ${client.displayName},\n\nThis is a neutral reminder of your scheduled appointment on ${dateStr} at ${timeStr}.\n\nLocation: ${location}\n\nIf you have any questions or require directions upon arrival, please contact the practice.\n\nWarm regards,\n${practiceName}`;
+      const emailBody = [
+        `Dear ${client.displayName},`,
+        '',
+        `This is a neutral reminder of your scheduled appointment on ${dateStr} at ${timeStr}.`,
+        ...(location ? ['', `Location: ${location}`] : []),
+        '',
+        'If you have any questions or require directions upon arrival, please contact the practice.',
+        '',
+        'Warm regards,',
+        practiceName || 'Appointments',
+      ].join('\n');
 
       const delivered = await sendEmail({
         to: client.email,
@@ -1493,7 +1510,8 @@ export async function adminRoutes(app: FastifyInstance) {
     }
 
     if (body.data.channel === 'sms') {
-      const smsText = `Hello ${client.displayName}, this is a reminder for your appointment today at ${timeStr}. Location: ${location}. Please contact us if you need directions.`;
+      const locationPart = location ? ` Location: ${location}.` : '';
+      const smsText = `Hello ${client.displayName}, this is a reminder for your appointment today at ${timeStr}.${locationPart} Please contact us if you need directions.`;
       const cleanPhone = client.phoneE164.replace(/\s+/g, '');
       const smsUrl = `sms:${cleanPhone}?&body=${encodeURIComponent(smsText)}`;
 
@@ -1835,7 +1853,7 @@ export async function adminRoutes(app: FastifyInstance) {
       excerpt: z.string().optional(),
       content: z.string().min(1),
       category: z.string().default('Therapy & Insights'),
-      authorName: z.string().default('Dr. Hana Almaz'),
+      authorName: z.string().optional(),
       coverImageUrl: z.string().optional(),
       readTimeMin: z.number().int().default(4),
       published: z.boolean().default(true),
@@ -1856,13 +1874,18 @@ export async function adminRoutes(app: FastifyInstance) {
       slug = `${slug}-${Date.now().toString().slice(-4)}`;
     }
 
+    const settings = await getSettings();
+    const resolvedAuthor = parsed.data.authorName !== undefined && parsed.data.authorName.trim() !== ''
+      ? sanitizeText(parsed.data.authorName)
+      : sanitizeText((settings.practitionerName || '').trim() || (settings.practiceName || '').trim());
+
     const [post] = db.insert(postsTable).values({
       title: sanitizeText(parsed.data.title),
       slug,
       excerpt: parsed.data.excerpt ? sanitizeText(parsed.data.excerpt) : null,
       content: parsed.data.content,
       category: sanitizeText(parsed.data.category),
-      authorName: sanitizeText(parsed.data.authorName),
+      authorName: resolvedAuthor,
       coverImageUrl: parsed.data.coverImageUrl || null,
       readTimeMin: parsed.data.readTimeMin,
       published: parsed.data.published,

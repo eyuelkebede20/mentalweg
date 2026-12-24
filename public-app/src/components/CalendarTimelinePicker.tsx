@@ -20,6 +20,7 @@ interface Props {
   shiftStart: string;
   shiftEnd: string;
   durationMin?: number;
+  subtitleText?: string;
   selectedSlot: SlotData | null;
   onSelectSlot: (slot: SlotData) => void;
   onRemoveSlot: () => void;
@@ -33,6 +34,7 @@ export default function CalendarTimelinePicker({
   shiftStart,
   shiftEnd,
   durationMin = 60,
+  subtitleText,
   selectedSlot,
   onSelectSlot,
   onRemoveSlot,
@@ -255,7 +257,7 @@ export default function CalendarTimelinePicker({
         <span className="step-badge">Step 2 of 3</span>
         <h2>Select an Appointment Slot</h2>
         <p className="step-subtitle">
-          Sessions are strictly 1-hour individual consultations. Choose a date with open openings, then select your hour on the timeline.
+          {subtitleText || `Select an open date and time for your ${durationMin}-minute appointment.`}
         </p>
       </div>
 
@@ -282,7 +284,7 @@ export default function CalendarTimelinePicker({
       {loading && (
         <div className="calendar-loading-state">
           <div className="spinner" />
-          <p>Finding open clinical slots in Addis Ababa...</p>
+          <p>Finding available appointment slots...</p>
         </div>
       )}
 
@@ -381,7 +383,7 @@ export default function CalendarTimelinePicker({
           </div>
 
           <p className="calendar-legend-text">
-            Dates in green have open 1-hour sessions. Click any date to open the timeline.
+            Dates in green have open {durationMin}-minute sessions. Click any date to open the timeline.
           </p>
         </div>
       )}
@@ -474,12 +476,12 @@ export default function CalendarTimelinePicker({
       {selectedSlot && (
         <div className="selected-slot-banner">
           <div className="banner-details">
-            <span className="banner-title">Selected Session (1 Hour):</span>
+            <span className="banner-title">Selected Session ({durationMin} Min):</span>
             <strong className="banner-time">
-              {formatTimeSlot(selectedSlot.startUtc, timeConvention, 60).primary}
+              {formatTimeSlot(selectedSlot.startUtc, timeConvention, durationMin).primary}
             </strong>
             <span className="banner-sub">
-              {new Date(selectedSlot.startUtc).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })} · {formatTimeSlot(selectedSlot.startUtc, timeConvention, 60).secondary}
+              {new Date(selectedSlot.startUtc).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })} · {formatTimeSlot(selectedSlot.startUtc, timeConvention, durationMin).secondary}
             </span>
           </div>
           <div className="banner-actions">

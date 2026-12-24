@@ -1409,7 +1409,7 @@ export default function CalendarPage() {
                       <input id="f-calendar-phone-number"
                         type="tel"
                         required
-                        placeholder="e.g. 0911234567"
+                        placeholder="09XXXXXXXX"
                         value={newClientPhone}
                         onChange={e => setNewClientPhone(e.target.value)}
                         className="admin-input"
@@ -1816,7 +1816,7 @@ export default function CalendarPage() {
                 )}
 
                 <p style={{ margin: '0 0 8px', color: 'var(--ink)' }}>
-                  <strong>Fee:</strong> ETB {((selectedSession.feeDueCents || 30000) / 100).toFixed(2)}
+                  <strong>Fee:</strong> ETB {((selectedSession.feeDueCents ?? 0) / 100).toFixed(2)}
                 </p>
 
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px' }}>
@@ -1849,7 +1849,7 @@ export default function CalendarPage() {
                         id: selectedSession.paymentId,
                         provider: selectedSession.paymentProvider || 'Transfer',
                         reference: selectedSession.paymentReference || 'N/A',
-                        amountCents: selectedSession.feeDueCents || 30000,
+                        amountCents: selectedSession.feeDueCents ?? 0,
                         paidAt: selectedSession.paymentPaidAt || null,
                         screenshotPath: selectedSession.paymentScreenshotPath,
                         client: {

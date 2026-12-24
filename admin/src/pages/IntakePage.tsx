@@ -597,7 +597,7 @@ export default function IntakePage() {
                   <input
                     type="tel"
                     required
-                    placeholder="0911234567 or 0711234567"
+                    placeholder="09XXXXXXXX or 07XXXXXXXX"
                     value={phone}
                     onChange={e => setPhone(e.target.value)}
                     className="admin-input"
@@ -783,7 +783,7 @@ export default function IntakePage() {
                 <textarea
                   rows={3}
                   maxLength={280}
-                  placeholder="e.g. Referred by Dr. Selam; prefers morning appointments; guardian: 0911..."
+                  placeholder="e.g. Prefers morning appointments; guardian contact..."
                   value={adminNote}
                   onChange={e => setAdminNote(e.target.value)}
                   className="admin-textarea"

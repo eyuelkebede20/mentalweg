@@ -51,36 +51,46 @@ export async function publicRoutes(app: FastifyInstance) {
     reply.header('Pragma', 'no-cache');
     reply.header('Expires', '0');
     const settings = await getSettings();
+    const durationsOffered = settings.durationsOffered?.length ? settings.durationsOffered : [60];
+    const feesByDuration: Record<number, number> = {};
+    for (const d of durationsOffered) {
+      feesByDuration[d] = Math.round(
+        computeSchedulingFeeCents(settings.hourlyRateEtb, d, settings.schedulingFeePercent) / 100
+      );
+    }
+    const primaryDuration = durationsOffered[0];
     return {
       googleClientId: env.GOOGLE_CLIENT_ID || null,
       practiceName: settings.practiceName,
       iconUrl: settings.iconUrl,
-      practitionerName: settings.practitionerName || 'Dr. Hana Almaz',
-      practitionerCredentials: settings.practitionerCredentials || 'Licensed Clinical Psychologist',
-      practitionerImageUrl: settings.practitionerImageUrl || '',
+      practitionerName: settings.practitionerName,
+      practitionerCredentials: settings.practitionerCredentials,
+      practitionerImageUrl: settings.practitionerImageUrl,
       quote: settings.quote,
       quoteAuthor: settings.quoteAuthor,
       bio: settings.bio,
       locationText: settings.locationText,
-      contactPhone: settings.contactPhone || '',
-      contactEmail: settings.contactEmail || '',
-      googleMapsUrl: settings.googleMapsUrl || '',
+      contactPhone: settings.contactPhone,
+      contactEmail: settings.contactEmail,
+      googleMapsUrl: settings.googleMapsUrl,
       accentColor: settings.accentColor,
       shiftStart: settings.shiftStart,
       shiftEnd: settings.shiftEnd,
-      workingHours: settings.workingHours || {},
-      durationsOffered: settings.durationsOffered?.length ? settings.durationsOffered : [60],
+      workingHours: settings.workingHours,
+      durationsOffered,
       hourlyRateEtb: settings.hourlyRateEtb,
       schedulingFeePercent: settings.schedulingFeePercent,
-      feeEtb: Math.round(settings.hourlyRateEtb * (settings.schedulingFeePercent / 100)),
-      trainingPosters: settings.trainingPosters || [],
+      feeEtb: feesByDuration[primaryDuration],
+      feesByDuration,
+      trainingPosters: settings.trainingPosters,
       paymentAccounts: (settings.paymentAccounts || []).filter(a => a.active),
-      rescheduleLeadTimeDays: settings.rescheduleLeadTimeDays ?? 7,
-      rescheduleWindowWeeks: settings.rescheduleWindowWeeks ?? 4,
-      allowClientCancellation: settings.allowClientCancellation ?? false,
-      cancellationPolicyText: settings.cancellationPolicyText || 'Appointments cannot be rescheduled or cancelled within 7 days of the scheduled time. For urgent adjustments, please contact the practice directly.',
+      rescheduleLeadTimeDays: settings.rescheduleLeadTimeDays,
+      rescheduleWindowWeeks: settings.rescheduleWindowWeeks,
+      allowClientCancellation: settings.allowClientCancellation,
+      cancellationPolicyText: settings.cancellationPolicyText,
       consentText: settings.consentText,
       consentVersion: settings.consentVersion,
+      siteContent: settings.siteContent,
     };
   });
 
@@ -285,19 +295,29 @@ export async function publicRoutes(app: FastifyInstance) {
         }
       }
 
-      const receiverCheck = validateVerifiedReceiver(verifyRes, provider, settings);
-      if (!receiverCheck.valid) {
-        db.delete(sessionsTable).where(eq(sessionsTable.id, session.id)).run();
-        return reply.status(400).send({ error: receiverCheck.reason });
-      }
+      const activeAccounts = (settings.paymentAccounts || []).filter(a => a.active);
+      if (activeAccounts.length === 0) {
+        // Fail closed into manual review when no receiving account is configured
+        verifyRes = {
+          verified: false,
+          error: 'Receiving payment accounts are not configured for automatic confirmation.',
+          raw: verifyRes.raw,
+        };
+      } else {
+        const receiverCheck = validateVerifiedReceiver(verifyRes, provider, settings);
+        if (!receiverCheck.valid) {
+          db.delete(sessionsTable).where(eq(sessionsTable.id, session.id)).run();
+          return reply.status(400).send({ error: receiverCheck.reason });
+        }
 
-      const dateCheck = validateVerifiedReceiptDate(verifyRes, {
-        isSubsequentPayment: false,
-        holdDurationMin: settings.holdDurationMin,
-      });
-      if (!dateCheck.valid) {
-        db.delete(sessionsTable).where(eq(sessionsTable.id, session.id)).run();
-        return reply.status(400).send({ error: dateCheck.reason });
+        const dateCheck = validateVerifiedReceiptDate(verifyRes, {
+          isSubsequentPayment: false,
+          holdDurationMin: settings.holdDurationMin,
+        });
+        if (!dateCheck.valid) {
+          db.delete(sessionsTable).where(eq(sessionsTable.id, session.id)).run();
+          return reply.status(400).send({ error: dateCheck.reason });
+        }
       }
     }
 
@@ -528,17 +548,26 @@ export async function publicRoutes(app: FastifyInstance) {
         }
       }
 
-      const receiverCheck = validateVerifiedReceiver(verifyRes, provider, settings);
-      if (!receiverCheck.valid) {
-        return reply.status(400).send({ error: receiverCheck.reason });
-      }
+      const activeAccounts = (settings.paymentAccounts || []).filter(a => a.active);
+      if (activeAccounts.length === 0) {
+        verifyRes = {
+          verified: false,
+          error: 'Receiving payment accounts are not configured for automatic confirmation.',
+          raw: verifyRes.raw,
+        };
+      } else {
+        const receiverCheck = validateVerifiedReceiver(verifyRes, provider, settings);
+        if (!receiverCheck.valid) {
+          return reply.status(400).send({ error: receiverCheck.reason });
+        }
 
-      const dateCheck = validateVerifiedReceiptDate(verifyRes, {
-        sessionCreatedAt: session.createdAt,
-        isSubsequentPayment: true,
-      });
-      if (!dateCheck.valid) {
-        return reply.status(400).send({ error: dateCheck.reason });
+        const dateCheck = validateVerifiedReceiptDate(verifyRes, {
+          sessionCreatedAt: session.createdAt,
+          isSubsequentPayment: true,
+        });
+        if (!dateCheck.valid) {
+          return reply.status(400).send({ error: dateCheck.reason });
+        }
       }
     }
 
@@ -753,8 +782,10 @@ export async function publicRoutes(app: FastifyInstance) {
       },
       practice: {
         practiceName: settings.practiceName,
+        practitionerName: settings.practitionerName,
         locationText: settings.locationText,
         bio: settings.bio,
+        siteContent: settings.siteContent,
       },
       sessions: evaluatedSessions,
     };

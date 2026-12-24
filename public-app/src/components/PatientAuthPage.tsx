@@ -40,10 +40,18 @@ export default function PatientAuthPage({
 
   // Google sign-in is offered only when the server has a real client ID configured
   const [googleClientId, setGoogleClientId] = useState<string | null>(null);
+  const [practitionerName, setPractitionerName] = useState<string>('');
+  const [loginSubtitle, setLoginSubtitle] = useState<string>('Sign in to review your upcoming appointments and schedule.');
   useEffect(() => {
     fetch('/api/public/config')
       .then(r => (r.ok ? r.json() : null))
-      .then(cfg => setGoogleClientId(cfg?.googleClientId || null))
+      .then(cfg => {
+        setGoogleClientId(cfg?.googleClientId || null);
+        setPractitionerName((cfg?.practitionerName || '').trim());
+        if (cfg?.siteContent?.portalLoginSubtitle) {
+          setLoginSubtitle(cfg.siteContent.portalLoginSubtitle);
+        }
+      })
       .catch(() => setGoogleClientId(null));
   }, []);
 
@@ -119,7 +127,7 @@ export default function PatientAuthPage({
 
       setSuccessNotice(
         json.message || 
-        'Registration submitted successfully! For clinical care management, patient accounts require approval by Dr. Hana. You will receive an email once your account is active.'
+        `Registration submitted! Portal accounts require approval by ${practitionerName || 'the practice'}. You will receive an email once your account is active.`
       );
     } catch (err: any) {
       setErrorMsg(err.message);
@@ -200,7 +208,7 @@ export default function PatientAuthPage({
 
       const json = await res.json();
       if (res.status === 202 || json.pending) {
-        setSuccessNotice(json.message || 'Google registration received. Pending approval by Dr. Hana.');
+        setSuccessNotice(json.message || `Google registration received. Pending approval by ${practitionerName || 'the practice'}.`);
       } else if (!res.ok) {
         throw new Error(json.error || 'Google authentication failed.');
       } else {
@@ -273,8 +281,8 @@ export default function PatientAuthPage({
             {mode === 'reset' && 'Set New Password'}
           </h1>
           <p style={{ margin: 0, fontSize: '13px', color: 'var(--mut)', lineHeight: 1.4 }}>
-            {mode === 'login' && 'Sign in to review your appointments, consultation schedule, and messages.'}
-            {mode === 'signup' && 'Create your confidential client profile. Registrations are approved by Dr. Hana.'}
+            {mode === 'login' && loginSubtitle}
+            {mode === 'signup' && `Create your account. Registrations require approval by ${practitionerName || 'the practice'}.`}
             {mode === 'forgot' && 'Enter your registered email address to receive a secure password reset link.'}
             {mode === 'reset' && 'Enter and confirm your new secure password.'}
           </p>
@@ -450,7 +458,7 @@ export default function PatientAuthPage({
                 <input
                   type="text"
                   required
-                  placeholder="Abebe Bikila"
+                  placeholder="Full name"
                   value={displayName}
                   onChange={e => setDisplayName(e.target.value)}
                   style={{
@@ -476,7 +484,7 @@ export default function PatientAuthPage({
                 <input
                   type="tel"
                   required
-                  placeholder="0911234567 or +251..."
+                  placeholder="09XXXXXXXX or +251..."
                   value={phone}
                   onChange={e => setPhone(e.target.value)}
                   style={{

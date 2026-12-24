@@ -1,5 +1,6 @@
 import { env } from '../env';
 import { getSettings, normalizeVerifierBaseUrl, type PaymentAccountConfig } from './settings.service';
+import { computeSchedulingFeeCents } from './hold.service';
 
 export interface VerifyResult {
   verified: boolean;
@@ -191,33 +192,48 @@ export async function verifyReceipt(
   const trimmedRef = reference.trim();
   const normalizedProvider = provider.toLowerCase().trim();
 
+  const settings = await getSettings().catch(() => null);
+
   // 1. Instant check for test/mock references ONLY in automated test environments
   const isTestEnv = process.env.NODE_ENV === 'test' || process.env.VITEST === 'true';
   if (
     isTestEnv &&
     (trimmedRef.toUpperCase().startsWith('TEST') || trimmedRef.toUpperCase().startsWith('MOCK'))
   ) {
+    const activeAcc = (settings?.paymentAccounts || []).find(
+      a => a.active && a.provider.toLowerCase() === normalizedProvider
+    );
+    const feeCents = settings
+      ? computeSchedulingFeeCents(
+          settings.hourlyRateEtb,
+          settings.durationsOffered?.[0] ?? 60,
+          settings.schedulingFeePercent
+        )
+      : 0;
     return {
       verified: true,
-      amountCents: 30000, // 300 ETB (matches default scheduling fee rate)
+      amountCents: feeCents,
       transactionNumber: trimmedRef,
-      receiverAccount: options.receiverAccount || '1000234567891',
-      receiverName: options.receiverName || 'Dr. Hana Almaz',
+      receiverAccount: options.receiverAccount || activeAcc?.accountNumber || '',
+      receiverName: options.receiverName || activeAcc?.holderName || '',
       date: new Date().toISOString(),
       raw: { test: true, reference: trimmedRef, provider: normalizedProvider }
     };
   }
 
-  const settings = await getSettings().catch(() => null);
-  const primaryBaseUrl = normalizeVerifierBaseUrl(
-    settings?.verifierBaseUrl || env.VERIFIER_BASE_URL || 'https://verifier.senaycreatives.com'
-  );
+  const primaryBaseUrl = normalizeVerifierBaseUrl(settings?.verifierBaseUrl);
   const envBaseUrl = normalizeVerifierBaseUrl(env.VERIFIER_BASE_URL);
   const apiKey = (settings?.verifierApiKey || env.VERIFIER_API_KEY || '').trim();
 
-  const candidateUrls = [primaryBaseUrl];
-  if (envBaseUrl && !candidateUrls.includes(envBaseUrl)) {
-    candidateUrls.push(envBaseUrl);
+  const candidateUrls = [primaryBaseUrl, envBaseUrl].filter(
+    (url, index, arr) => Boolean(url) && arr.indexOf(url) === index
+  );
+  if (candidateUrls.length === 0) {
+    return {
+      verified: false,
+      code: 'UPSTREAM_UNAVAILABLE',
+      error: 'Automatic payment verification is not configured. Submitted for manual review.',
+    };
   }
 
   const effectiveProvider = inferProviderFromReference(trimmedRef, normalizedProvider);

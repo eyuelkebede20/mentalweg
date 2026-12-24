@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Lock, Mail, KeyRound, ArrowLeft, CheckCircle2, AlertCircle } from 'lucide-react';
+import { deriveBrandInitials } from '../../../src/utils/siteTokens';
 
 interface AdminLoginProps {
   onSuccess: (admin: { id: number; email: string }) => void;
@@ -19,6 +20,16 @@ export default function AdminLogin({ onSuccess }: AdminLoginProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [practiceName, setPracticeName] = useState('');
+
+  useEffect(() => {
+    fetch('/api/public/config')
+      .then(r => (r.ok ? r.json() : null))
+      .then(cfg => {
+        if (cfg?.practiceName) setPracticeName(cfg.practiceName);
+      })
+      .catch(() => {});
+  }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,10 +135,10 @@ export default function AdminLogin({ onSuccess }: AdminLoginProps) {
             fontWeight: 700,
             fontSize: '15px',
           }}>
-            YW
+            {deriveBrandInitials(practiceName || 'Admin')}
           </div>
           <div>
-            <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>Practice Admin</h1>
+            <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>{practiceName || 'Practice Admin'}</h1>
             <p style={{ margin: '2px 0 0', fontSize: '13px', color: 'var(--mut)' }}>
               {mode === 'login' && 'Sign in to manage appointments'}
               {mode === 'forgot' && 'Request a password reset link'}

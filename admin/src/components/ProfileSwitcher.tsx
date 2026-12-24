@@ -1,9 +1,15 @@
 import { useState } from 'react';
 import { ShieldCheck, User, ChevronUp } from 'lucide-react';
 
-export default function ProfileSwitcher() {
+interface ProfileSwitcherProps {
+  practitionerName?: string;
+  practiceName?: string;
+}
+
+export default function ProfileSwitcher({ practitionerName, practiceName }: ProfileSwitcherProps) {
   const [open, setOpen] = useState(false);
   const [role, setRole] = useState<'admin' | 'guest'>('admin');
+  const displayLabel = (practitionerName || '').trim() || (practiceName || '').trim() || 'Practice Admin';
 
   return (
     <div style={{ position: 'relative' }}>
@@ -106,7 +112,7 @@ export default function ProfileSwitcher() {
           </div>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              Dr. Hana Almaz
+              {displayLabel}
             </div>
             <div style={{ fontSize: '11px', color: 'var(--mut)', whiteSpace: 'nowrap' }}>
               {role === 'admin' ? 'Practitioner' : 'Guest View'}

@@ -61,7 +61,7 @@ describe('Patient Authentication, Approval, and Dashboard System', () => {
     const body = JSON.parse(res.body);
     expect(body.success).toBe(true);
     expect(body.pending).toBe(true);
-    expect(body.message).toContain('require approval by Dr. Hana');
+    expect(body.message).toContain('awaiting approval by the practice');
 
     // Verify record in database has approvalStatus = 'pending'
     const clients = await db.select().from(clientsTable);
@@ -98,7 +98,7 @@ describe('Patient Authentication, Approval, and Dashboard System', () => {
     expect(loginRes.statusCode).toBe(403);
     const body = JSON.parse(loginRes.body);
     expect(body.pending).toBe(true);
-    expect(body.error).toContain('pending clinical approval');
+    expect(body.error).toContain('pending approval');
   });
 
   it('allows admin to approve patient registration, and patient can then log in', async () => {
@@ -435,7 +435,7 @@ describe('Patient Authentication, Approval, and Dashboard System', () => {
     expect(upgradedGuest.approvalStatus).toBe('none');
     expect(upgradedVerified.approvalStatus).toBe('none');
     expect(untouchedPortal.approvalStatus).toBe('approved');
-    expect(rawSqlite.pragma('user_version', { simple: true })).toBe(1);
+    expect(rawSqlite.pragma('user_version', { simple: true })).toBe(2);
 
     // Second run must be a no-op because user_version >= 1
     db.update(clientsTable).set({ approvalStatus: 'approved' }).where(eq(clientsTable.id, legacyGuest.id)).run();

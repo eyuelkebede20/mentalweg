@@ -67,11 +67,12 @@ export default function ContentPage() {
   const [categoryFilter, setCategoryFilter] = useState('all');
 
   // Post Modal State
+  const [defaultAuthor, setDefaultAuthor] = useState('');
   const [postModalOpen, setPostModalOpen] = useState(false);
   const [editingPost, setEditingPost] = useState<BlogPost | null>(null);
   const [postTitle, setPostTitle] = useState('');
   const [postCategory, setPostCategory] = useState('Therapy & Insights');
-  const [postAuthor, setPostAuthor] = useState('Dr. Hana Almaz');
+  const [postAuthor, setPostAuthor] = useState('');
   const [postReadTime, setPostReadTime] = useState(4);
   const [postExcerpt, setPostExcerpt] = useState('');
   const [postContent, setPostContent] = useState('');
@@ -118,14 +119,17 @@ export default function ContentPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [resPosts, resMaterials, resWorkshops] = await Promise.all([
+      const [resPosts, resMaterials, resWorkshops, resSettings] = await Promise.all([
         fetch('/api/admin/posts').then(r => r.json()),
         fetch('/api/admin/materials').then(r => r.json()),
-        fetch('/api/admin/workshops').then(r => r.json()).catch(() => [])
+        fetch('/api/admin/workshops').then(r => r.json()).catch(() => []),
+        fetch('/api/admin/settings').then(r => r.json()).catch(() => null),
       ]);
       setPosts(Array.isArray(resPosts) ? resPosts : []);
       setMaterials(Array.isArray(resMaterials) ? resMaterials : []);
       setWorkshops(Array.isArray(resWorkshops) ? resWorkshops : []);
+      const authorFromSettings = (resSettings?.practitionerName || resSettings?.practiceName || '').trim();
+      setDefaultAuthor(authorFromSettings);
     } catch {
       showToast('Failed to load content', 'error');
     } finally {
@@ -346,7 +350,7 @@ export default function ContentPage() {
   const resetPostForm = () => {
     setPostTitle('');
     setPostCategory('Therapy & Insights');
-    setPostAuthor('Dr. Hana Almaz');
+    setPostAuthor(defaultAuthor);
     setPostReadTime(4);
     setPostExcerpt('');
     setPostContent('');

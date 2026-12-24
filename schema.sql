@@ -171,7 +171,7 @@ CREATE TABLE posts (
     excerpt TEXT,
     content TEXT NOT NULL,
     category TEXT NOT NULL DEFAULT 'Therapy & Insights',
-    author_name TEXT NOT NULL DEFAULT 'Dr. Hana Almaz',
+    author_name TEXT NOT NULL DEFAULT '',
     cover_image_url TEXT,
     read_time_min INTEGER NOT NULL DEFAULT 4,
     published INTEGER NOT NULL DEFAULT 1,

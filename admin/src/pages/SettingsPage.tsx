@@ -21,11 +21,14 @@ import {
   ExternalLink,
   Zap,
   CheckCircle2,
-  XCircle
+  XCircle,
+  Globe
 } from 'lucide-react';
 import VersionBadge from '../components/VersionBadge';
 import NotificationsSetup from '../components/NotificationsSetup';
+import WebsiteTextTab, { EMPTY_SITE_CONTENT, type SiteContentState } from '../components/WebsiteTextTab';
 import { useTheme } from '../context/ThemeContext';
+import { deriveBrandInitials } from '../../../src/utils/siteTokens';
 
 interface TrainingPoster {
   id: string;
@@ -62,7 +65,7 @@ function getLuminance(hex: string): number {
 }
 
 export default function SettingsPage() {
-  const [activeTab, setActiveTab] = useState<'profile' | 'shift' | 'policies' | 'posters' | 'payments' | 'verifier' | 'holidays' | 'system'>('profile');
+  const [activeTab, setActiveTab] = useState<'profile' | 'website' | 'shift' | 'policies' | 'posters' | 'payments' | 'verifier' | 'holidays' | 'system'>('profile');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -71,33 +74,34 @@ export default function SettingsPage() {
   const { accentColor, setAccentColor, presets } = useTheme();
 
   // Profile & Landing Page Data
-  const [practiceName, setPracticeName] = useState("YerasWEg Psychology Practice");
+  const [practiceName, setPracticeName] = useState("");
   const [iconUrl, setIconUrl] = useState("");
-  const [practitionerName, setPractitionerName] = useState("Dr. Hana Almaz");
-  const [practitionerCredentials, setPractitionerCredentials] = useState("Licensed Clinical Psychologist");
+  const [practitionerName, setPractitionerName] = useState("");
+  const [practitionerCredentials, setPractitionerCredentials] = useState("");
   const [practitionerImageUrl, setPractitionerImageUrl] = useState("");
-  const [quote, setQuote] = useState("Healing begins when we find a space to speak without fear of judgment.");
-  const [quoteAuthor, setQuoteAuthor] = useState("Dr. Hana Almaz, Clinical Psychologist");
-  const [bio, setBio] = useState("A dedicated, confidential therapeutic practice providing compassionate clinical care and psychoeducation in Addis Ababa.");
-  const [locationText, setLocationText] = useState("Bulgaria area, near the African Union, Addis Ababa");
+  const [quote, setQuote] = useState("");
+  const [quoteAuthor, setQuoteAuthor] = useState("");
+  const [bio, setBio] = useState("");
+  const [locationText, setLocationText] = useState("");
   const [contactPhone, setContactPhone] = useState("");
   const [contactEmail, setContactEmail] = useState("");
   const [googleMapsUrl, setGoogleMapsUrl] = useState("");
+  const [siteContent, setSiteContent] = useState<SiteContentState>(EMPTY_SITE_CONTENT);
 
   // Shift & Hours Data
   const [shiftStart, setShiftStart] = useState("09:00");
-  const [shiftEnd, setShiftEnd] = useState("16:00");
+  const [shiftEnd, setShiftEnd] = useState("17:00");
   const [sessionDurationMin, setSessionDurationMin] = useState(60);
-  const [hourlyRateEtb, setHourlyRateEtb] = useState(1200);
-  const [schedulingFeePercent, setSchedulingFeePercent] = useState(25);
+  const [hourlyRateEtb, setHourlyRateEtb] = useState(0);
+  const [schedulingFeePercent, setSchedulingFeePercent] = useState(0);
   const [bufferMin, setBufferMin] = useState(10);
   const [holdDurationMin, setHoldDurationMin] = useState(20);
   const [workingHours, setWorkingHours] = useState<Record<string, Array<{ start: string; end: string }>>>({
-    '1': [{ start: '09:00', end: '16:00' }],
-    '2': [{ start: '09:00', end: '16:00' }],
-    '3': [{ start: '09:00', end: '16:00' }],
-    '4': [{ start: '09:00', end: '16:00' }],
-    '5': [{ start: '09:00', end: '16:00' }],
+    '1': [{ start: '09:00', end: '17:00' }],
+    '2': [{ start: '09:00', end: '17:00' }],
+    '3': [{ start: '09:00', end: '17:00' }],
+    '4': [{ start: '09:00', end: '17:00' }],
+    '5': [{ start: '09:00', end: '17:00' }],
     '6': [{ start: '09:00', end: '13:00' }],
   });
 
@@ -105,7 +109,7 @@ export default function SettingsPage() {
   const [rescheduleLeadTimeDays, setRescheduleLeadTimeDays] = useState(7);
   const [rescheduleWindowWeeks, setRescheduleWindowWeeks] = useState(4);
   const [allowClientCancellation, setAllowClientCancellation] = useState(false);
-  const [cancellationPolicyText, setCancellationPolicyText] = useState("Appointments cannot be rescheduled or cancelled within 7 days of the scheduled time. For urgent adjustments, please contact the practice directly.");
+  const [cancellationPolicyText, setCancellationPolicyText] = useState("");
 
   // Training Posters
   const [posters, setPosters] = useState<TrainingPoster[]>([]);
@@ -123,7 +127,7 @@ export default function SettingsPage() {
   const [accounts, setAccounts] = useState<PaymentAccount[]>([]);
 
   // Autonomous Verifier Integration
-  const [verifierBaseUrl, setVerifierBaseUrl] = useState("https://verifier.senaycreatives.com");
+  const [verifierBaseUrl, setVerifierBaseUrl] = useState("");
   const [verifierApiKey, setVerifierApiKey] = useState("");
   const [hasVerifierApiKey, setHasVerifierApiKey] = useState(false);
   const [verifierApiKeyMasked, setVerifierApiKeyMasked] = useState("");
@@ -155,36 +159,39 @@ export default function SettingsPage() {
     ])
       .then(([data, holis]) => {
         if (data) {
-          if (data.practiceName) setPracticeName(data.practiceName);
-          if (data.iconUrl) setIconUrl(data.iconUrl);
-          if (data.practitionerName) setPractitionerName(data.practitionerName);
-          if (data.practitionerCredentials) setPractitionerCredentials(data.practitionerCredentials);
-          if (data.practitionerImageUrl) setPractitionerImageUrl(data.practitionerImageUrl);
+          if (data.practiceName !== undefined) setPracticeName(data.practiceName || '');
+          if (data.iconUrl !== undefined) setIconUrl(data.iconUrl || '');
+          if (data.practitionerName !== undefined) setPractitionerName(data.practitionerName || '');
+          if (data.practitionerCredentials !== undefined) setPractitionerCredentials(data.practitionerCredentials || '');
+          if (data.practitionerImageUrl !== undefined) setPractitionerImageUrl(data.practitionerImageUrl || '');
           if (data.accentColor) setAccentColor(data.accentColor);
-          if (data.quote) setQuote(data.quote);
-          if (data.quoteAuthor) setQuoteAuthor(data.quoteAuthor);
-          if (data.bio) setBio(data.bio);
-          if (data.locationText) setLocationText(data.locationText);
-          if (data.contactPhone !== undefined) setContactPhone(data.contactPhone);
-          if (data.contactEmail !== undefined) setContactEmail(data.contactEmail);
-          if (data.googleMapsUrl !== undefined) setGoogleMapsUrl(data.googleMapsUrl);
+          if (data.quote !== undefined) setQuote(data.quote || '');
+          if (data.quoteAuthor !== undefined) setQuoteAuthor(data.quoteAuthor || '');
+          if (data.bio !== undefined) setBio(data.bio || '');
+          if (data.locationText !== undefined) setLocationText(data.locationText || '');
+          if (data.contactPhone !== undefined) setContactPhone(data.contactPhone || '');
+          if (data.contactEmail !== undefined) setContactEmail(data.contactEmail || '');
+          if (data.googleMapsUrl !== undefined) setGoogleMapsUrl(data.googleMapsUrl || '');
+          if (data.siteContent && typeof data.siteContent === 'object') {
+            setSiteContent({ ...EMPTY_SITE_CONTENT, ...data.siteContent });
+          }
           if (data.shiftStart) setShiftStart(data.shiftStart);
           if (data.shiftEnd) setShiftEnd(data.shiftEnd);
           if (Array.isArray(data.durationsOffered) && data.durationsOffered.length > 0) {
             setSessionDurationMin(Number(data.durationsOffered[0]) || 60);
           }
-          if (data.hourlyRateEtb) setHourlyRateEtb(data.hourlyRateEtb);
-          if (data.schedulingFeePercent) setSchedulingFeePercent(data.schedulingFeePercent);
-          if (data.bufferMin) setBufferMin(data.bufferMin);
-          if (data.holdDurationMin) setHoldDurationMin(data.holdDurationMin);
+          if (data.hourlyRateEtb !== undefined) setHourlyRateEtb(data.hourlyRateEtb);
+          if (data.schedulingFeePercent !== undefined) setSchedulingFeePercent(data.schedulingFeePercent);
+          if (data.bufferMin !== undefined) setBufferMin(data.bufferMin);
+          if (data.holdDurationMin !== undefined) setHoldDurationMin(data.holdDurationMin);
           if (data.rescheduleLeadTimeDays !== undefined) setRescheduleLeadTimeDays(data.rescheduleLeadTimeDays);
           if (data.rescheduleWindowWeeks !== undefined) setRescheduleWindowWeeks(data.rescheduleWindowWeeks);
           if (data.allowClientCancellation !== undefined) setAllowClientCancellation(data.allowClientCancellation);
-          if (data.cancellationPolicyText) setCancellationPolicyText(data.cancellationPolicyText);
+          if (data.cancellationPolicyText !== undefined) setCancellationPolicyText(data.cancellationPolicyText || '');
           if (data.workingHours) setWorkingHours(data.workingHours);
           if (data.trainingPosters) setPosters(data.trainingPosters);
           if (data.paymentAccounts) setAccounts(data.paymentAccounts);
-          if (data.verifierBaseUrl) setVerifierBaseUrl(data.verifierBaseUrl);
+          if (data.verifierBaseUrl !== undefined) setVerifierBaseUrl(data.verifierBaseUrl || '');
           if (data.verifierApiKey) setVerifierApiKey(data.verifierApiKey);
           if (data.hasVerifierApiKey !== undefined) setHasVerifierApiKey(Boolean(data.hasVerifierApiKey));
           if (data.verifierApiKeyMasked) setVerifierApiKeyMasked(data.verifierApiKeyMasked);
@@ -221,6 +228,7 @@ export default function SettingsPage() {
         contactPhone,
         contactEmail,
         googleMapsUrl,
+        siteContent,
         shiftStart,
         shiftEnd,
         durationsOffered: [Number(sessionDurationMin) || 60],
@@ -293,7 +301,7 @@ export default function SettingsPage() {
     } catch (err: any) {
       setVerifierTestResult({
         success: false,
-        message: 'Network error reaching YerasWEg backend: ' + err.message
+        message: 'Network error reaching backend: ' + err.message
       });
     } finally {
       setTestingVerifier(false);
@@ -455,6 +463,24 @@ export default function SettingsPage() {
           }}
         >
           <Sparkles className="w-4 h-4" /> Branding & Color Palette
+        </button>
+
+        <button
+          onClick={() => setActiveTab('website')}
+          style={{
+            background: activeTab === 'website' ? 'var(--acc)' : 'var(--card)',
+            color: activeTab === 'website' ? 'var(--on-acc)' : 'var(--ink)',
+            border: '1px solid var(--line)',
+            padding: '8px 16px',
+            borderRadius: '20px',
+            cursor: 'pointer',
+            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px'
+          }}
+        >
+          <Globe className="w-4 h-4" /> Website text
         </button>
 
         <button
@@ -684,7 +710,7 @@ export default function SettingsPage() {
                   Confirmed
                 </span>
                 <span style={{ fontSize: '12px', color: 'var(--acc)', fontWeight: 700 }}>
-                  ETB 1,200
+                  ETB {hourlyRateEtb.toLocaleString()}
                 </span>
               </div>
             </div>
@@ -765,16 +791,16 @@ export default function SettingsPage() {
                       onError={(e) => {
                         (e.currentTarget as HTMLElement).style.display = 'none';
                         const parent = e.currentTarget.parentElement;
-                        if (parent) parent.innerText = practiceName && !practiceName.trim().toLowerCase().startsWith('yerasweg') ? practiceName.trim().slice(0, 2).toUpperCase() : 'YW';
+                        if (parent) parent.innerText = deriveBrandInitials(practiceName);
                       }}
                     />
                   ) : (
-                    practiceName && !practiceName.trim().toLowerCase().startsWith('yerasweg') ? practiceName.trim().slice(0, 2).toUpperCase() : 'YW'
+                    deriveBrandInitials(practiceName)
                   )}
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
-                    {practiceName || 'YerasWEg Psychology Practice'}
+                    {practiceName || 'My Practice'}
                   </div>
                   <div style={{ fontSize: '11px', color: 'var(--mut)' }}>
                     {iconUrl ? 'Custom Icon / Logo applied' : 'Fallback initials emblem active'}
@@ -875,7 +901,7 @@ export default function SettingsPage() {
               <label className="admin-label" htmlFor="f-settings-public-contact-email-optional">Public Contact Email (Optional)</label>
               <input id="f-settings-public-contact-email-optional"
                 type="email"
-                placeholder="contact@yerasweg.et"
+                placeholder="contact@example.com"
                 value={contactEmail}
                 onChange={e => setContactEmail(e.target.value)}
                 className="admin-input"
@@ -934,6 +960,11 @@ export default function SettingsPage() {
             />
           </div>
         </div>
+      )}
+
+      {/* TAB 1.5: WEBSITE TEXT */}
+      {activeTab === 'website' && (
+        <WebsiteTextTab siteContent={siteContent} onChange={setSiteContent} />
       )}
 
       {/* TAB 2: SHIFT TIMES & WORKING HOURS */}
@@ -1414,7 +1445,7 @@ export default function SettingsPage() {
                     id: `acc-${Date.now()}`,
                     provider: 'telebirr',
                     accountNumber: '',
-                    holderName: 'Dr. Hana Almaz',
+                    holderName: practitionerName || '',
                     instructions: '',
                     active: true,
                   };
@@ -1473,7 +1504,7 @@ export default function SettingsPage() {
                   </select>
                   <input
                     type="text"
-                    placeholder="Holder Name (e.g. Dr. Hana Almaz)"
+                    placeholder="Account holder name"
                     value={acc.holderName}
                     onChange={e => {
                       const copy = [...accounts];
@@ -1529,7 +1560,7 @@ export default function SettingsPage() {
                 <h2 style={{ fontSize: '18px', margin: 0, color: 'var(--ink)' }}>Autonomous Verifier Integration</h2>
               </div>
               <p style={{ color: 'var(--mut)', fontSize: '13px', margin: '4px 0 0' }}>
-                Connect YerasWEg to your standalone Verifier service to automatically validate Telebirr and CBE patient scheduling fees.
+                Connect to your standalone Verifier service to automatically validate patient scheduling fees.
               </p>
             </div>
             <button
@@ -1564,7 +1595,7 @@ export default function SettingsPage() {
                   type="url"
                   value={verifierBaseUrl}
                   onChange={e => setVerifierBaseUrl(e.target.value)}
-                  placeholder="https://verifier.senaycreatives.com"
+                  placeholder="https://verifier.example.com"
                   className="admin-input"
                   style={{ width: '100%', paddingRight: '40px' }}
                 />
@@ -1618,7 +1649,7 @@ export default function SettingsPage() {
               <div>
                 <h4 style={{ margin: '0 0 4px', fontSize: '14px', color: 'var(--ink)' }}>Live Connection & Auth Probe</h4>
                 <p style={{ margin: 0, fontSize: '12px', color: 'var(--mut)' }}>
-                  Sends a real-time verification handshake to ensure YerasWEg can authenticate payments.
+                  Sends a real-time verification handshake to test payment authentication.
                 </p>
               </div>
               <button

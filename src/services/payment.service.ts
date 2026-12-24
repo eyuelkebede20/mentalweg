@@ -58,7 +58,10 @@ export function validateVerifiedReceiver(
 ): { valid: boolean; reason?: string } {
   const activeAccounts = (settings.paymentAccounts || []).filter(a => a.active);
   if (activeAccounts.length === 0) {
-    return { valid: true };
+    return {
+      valid: false,
+      reason: 'No active receiving payment account is configured.',
+    };
   }
 
   const providerAccounts = activeAccounts.filter(

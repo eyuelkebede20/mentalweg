@@ -20,6 +20,9 @@ interface Props {
   practiceName?: string;
   practitionerName?: string;
   durationMin?: number;
+  arriveNote?: string;
+  locationNote?: string;
+  privacyNote?: string;
   onDone: () => void;
   onOpenConventionModal?: () => void;
 }
@@ -28,9 +31,12 @@ export default function BookingConfirmation({
   bookingResult,
   timeConvention,
   locationText,
-  practiceName = 'YerasWEg Psychology Practice',
-  practitionerName = 'Dr. Hana Almaz',
+  practiceName = '',
+  practitionerName = '',
   durationMin = 60,
+  arriveNote,
+  locationNote,
+  privacyNote,
   onDone,
   onOpenConventionModal,
 }: Props) {
@@ -38,6 +44,7 @@ export default function BookingConfirmation({
   const isConfirmed = status === 'confirmed';
   const timeFormatted = formatTimeSlot(slotStartUtc, timeConvention, durationMin);
   const startDate = new Date(slotStartUtc);
+  const ownerLabel = (practitionerName || '').trim() || (practiceName || '').trim() || 'the practice';
 
   // Generate .ics calendar download
   const handleDownloadIcs = () => {
@@ -45,19 +52,20 @@ export default function BookingConfirmation({
     const pad = (n: number) => n.toString().padStart(2, '0');
     const toIcsDate = (d: Date) =>
       `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00Z`;
+    const host = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'practice';
 
     const icsContent = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
-      `PRODID:-//${practiceName}//Appointments//EN`,
+      `PRODID:-//${(practiceName || 'Appointments').replace(/\r?\n/g, ' ')}//Appointments//EN`,
       'BEGIN:VEVENT',
-      `UID:yerasweg-session-${sessionId}@yerasweg.et`,
+      `UID:appointment-${sessionId}@${host}`,
       `DTSTAMP:${toIcsDate(new Date())}`,
       `DTSTART:${toIcsDate(startDate)}`,
       `DTEND:${toIcsDate(end)}`,
-      `SUMMARY:Appointment with ${practitionerName}`,
+      `SUMMARY:${practitionerName ? `Appointment with ${practitionerName}` : 'Appointment'}`,
       `DESCRIPTION:${durationMin}-minute appointment. Reference: ${clientPublicId}`,
-      `LOCATION:${locationText}`,
+      ...(locationText ? [`LOCATION:${locationText}`] : []),
       'STATUS:CONFIRMED',
       'END:VEVENT',
       'END:VCALENDAR',
@@ -67,7 +75,7 @@ export default function BookingConfirmation({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `appointment-yerasweg-${sessionId}.ics`);
+    link.setAttribute('download', `appointment-${sessionId}.ics`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -90,8 +98,8 @@ export default function BookingConfirmation({
         </h2>
         <p className="confirmation-subtitle">
           {message || (isConfirmed
-            ? `Your ${durationMin}-minute confidential consultation with ${practitionerName} is officially booked.`
-            : `Your payment proof has been submitted. ${practitionerName} will review the slip and finalize your spot.`)}
+            ? `Your ${durationMin}-minute appointment with ${ownerLabel} is booked.`
+            : `Your payment proof has been submitted. ${ownerLabel} will review the slip and finalize your spot.`)}
         </p>
 
         <div className="confirmation-meta-box">
@@ -140,32 +148,36 @@ export default function BookingConfirmation({
             </div>
           </div>
 
-          <div className="meta-row">
-            <span className="meta-label">Location</span>
-            <strong className="meta-value">{locationText}</strong>
-          </div>
+          {locationText && (
+            <div className="meta-row">
+              <span className="meta-label">Location</span>
+              <strong className="meta-value">{locationText}</strong>
+            </div>
+          )}
         </div>
 
         <div className="confirmation-instructions">
           <div className="instruction-item">
             <Clock className="w-5 h-5 text-emerald" />
             <div>
-              <strong>Arrive 5 Minutes Early</strong>
-              <p>Please arrive slightly before your scheduled hour to enjoy a calm transition into the session.</p>
+              <strong>Arrive on Time</strong>
+              <p>{arriveNote || 'Please arrive a few minutes before your scheduled time.'}</p>
             </div>
           </div>
-          <div className="instruction-item">
-            <MapPin className="w-5 h-5 text-emerald" />
-            <div>
-              <strong>In-Person Clinical Office</strong>
-              <p>Located in the quiet residential corridor of the Bulgaria area, near the African Union.</p>
+          {locationText && (
+            <div className="instruction-item">
+              <MapPin className="w-5 h-5 text-emerald" />
+              <div>
+                <strong>In-Person Location</strong>
+                <p>{locationNote || locationText}</p>
+              </div>
             </div>
-          </div>
+          )}
           <div className="instruction-item">
             <ShieldCheck className="w-5 h-5 text-emerald" />
             <div>
-              <strong>Absolute Privacy</strong>
-              <p>Your session is private and held in strict clinical confidentiality.</p>
+              <strong>Privacy</strong>
+              <p>{privacyNote || 'Your appointment details are kept confidential.'}</p>
             </div>
           </div>
         </div>
@@ -176,7 +188,7 @@ export default function BookingConfirmation({
             <span>Add to Calendar (.ics)</span>
           </button>
           <button type="button" className="btn-primary btn-confirm-home" onClick={onDone}>
-            <span>Return to Practice Home</span>
+            <span>Return Home</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>

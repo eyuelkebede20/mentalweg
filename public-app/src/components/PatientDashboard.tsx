@@ -187,8 +187,8 @@ export default function PatientDashboard({
       <div style={{ minHeight: '80vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ textAlign: 'center', padding: '2rem' }}>
           <RefreshCw className="w-8 h-8 animate-spin" style={{ color: 'var(--acc)', margin: '0 auto 1rem' }} />
-          <h2 style={{ fontSize: '18px', color: 'var(--ink)', margin: '0 0 6px' }}>Loading Patient Sanctuary...</h2>
-          <p style={{ color: 'var(--mut)', fontSize: '14px', margin: 0 }}>Syncing clinical calendar & appointments</p>
+          <h2 style={{ fontSize: '18px', color: 'var(--ink)', margin: '0 0 6px' }}>Loading your account...</h2>
+          <p style={{ color: 'var(--mut)', fontSize: '14px', margin: 0 }}>Syncing your appointments</p>
         </div>
       </div>
     );
@@ -213,6 +213,7 @@ export default function PatientDashboard({
   }
 
   const { client, policy, practice, upcomingSessions, pastSessions } = data;
+  const contactOwner = (practice?.practitionerName || '').trim() || 'the practice';
 
   return (
     <div style={{ maxWidth: '880px', margin: '0 auto', padding: 'clamp(1rem, 3vw, 2rem) clamp(0.85rem, 3vw, 1.25rem) calc(4rem + env(safe-area-inset-bottom, 0px))' }}>
@@ -385,7 +386,7 @@ export default function PatientDashboard({
                     {!session.canReschedule && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '8px', fontSize: '12px', color: '#c53030' }}>
                         <Lock className="w-3.5 h-3.5" />
-                        <span>Changes locked online within {policy.rescheduleLeadTimeDays} days</span>
+                        <span>Rescheduling locked within {policy.rescheduleLeadTimeDays} days. Please contact {contactOwner} directly.</span>
                       </div>
                     )}
                   </div>
@@ -447,21 +448,23 @@ export default function PatientDashboard({
         gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
         gap: '20px'
       }}>
-        <div>
-          <h4 style={{ fontSize: '14px', margin: '0 0 4px', color: 'var(--ink)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <MapPin className="w-4 h-4 text-acc" /> Office Location
-          </h4>
-          <p style={{ margin: 0, fontSize: '13px', color: 'var(--mut)', lineHeight: 1.5 }}>
-            {practice.locationText}
-          </p>
-        </div>
+        {practice.locationText && (
+          <div>
+            <h4 style={{ fontSize: '14px', margin: '0 0 4px', color: 'var(--ink)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <MapPin className="w-4 h-4 text-acc" /> Office Location
+            </h4>
+            <p style={{ margin: 0, fontSize: '13px', color: 'var(--mut)', lineHeight: 1.5 }}>
+              {practice.locationText}
+            </p>
+          </div>
+        )}
 
         <div>
           <h4 style={{ fontSize: '14px', margin: '0 0 4px', color: 'var(--ink)', display: 'flex', alignItems: 'center', gap: '6px' }}>
             <Phone className="w-4 h-4 text-acc" /> Need Direct Adjustments?
           </h4>
           <p style={{ margin: 0, fontSize: '13px', color: 'var(--mut)', lineHeight: 1.5 }}>
-            For late changes within the lock cutoff window, please contact Dr. Hana directly via phone or text.
+            For late changes within the lock cutoff window, please contact {contactOwner} directly via phone or text.
           </p>
         </div>
       </div>
@@ -513,16 +516,16 @@ export default function PatientDashboard({
                 <div style={{ textAlign: 'center', padding: '2rem 1rem' }}>
                   <CheckCircle2 className="w-12 h-12" style={{ color: '#165b38', margin: '0 auto 12px' }} />
                   <h4 style={{ fontSize: '18px', margin: '0 0 6px', color: 'var(--ink)' }}>{bookingSuccess}</h4>
-                  <p style={{ color: 'var(--mut)', fontSize: '13px' }}>Your therapist has been notified.</p>
+                  <p style={{ color: 'var(--mut)', fontSize: '13px' }}>The practice has been notified.</p>
                 </div>
               ) : loadingSlots ? (
                 <div style={{ textAlign: 'center', padding: '2.5rem 0', color: 'var(--mut)' }}>
                   <RefreshCw className="w-6 h-6 animate-spin" style={{ color: 'var(--acc)', margin: '0 auto 8px' }} />
-                  <p style={{ fontSize: '13px', margin: 0 }}>Searching available clinical calendar slots...</p>
+                  <p style={{ fontSize: '13px', margin: 0 }}>Searching available slots...</p>
                 </div>
               ) : bookingSlots.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '2rem', border: '1px dashed var(--line)', borderRadius: '10px', color: 'var(--mut)' }}>
-                  <p style={{ margin: 0, fontSize: '13px' }}>No open slots found for the next 30 days. Please contact Dr. Hana directly.</p>
+                  <p style={{ margin: 0, fontSize: '13px' }}>No open slots found for the next 30 days. Please contact {contactOwner} directly.</p>
                 </div>
               ) : (
                 <div>
@@ -647,7 +650,7 @@ export default function PatientDashboard({
                 </div>
               ) : rescheduleSlots.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '2rem', border: '1px dashed var(--line)', borderRadius: '10px', color: 'var(--mut)' }}>
-                  <p style={{ margin: 0, fontSize: '13px' }}>No alternative slots available. Please contact Dr. Hana.</p>
+                  <p style={{ margin: 0, fontSize: '13px' }}>No alternative slots available. Please contact {contactOwner}.</p>
                 </div>
               ) : (
                 <div>

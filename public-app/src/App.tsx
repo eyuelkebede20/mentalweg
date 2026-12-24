@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import LandingPage, { type PublicPage } from './LandingPage';
+import LandingPage, { type PublicPage, type PracticeConfig } from './LandingPage';
 import TimeConventionPicker from './components/TimeConventionPicker';
 import CalendarTimelinePicker from './components/CalendarTimelinePicker';
 import BookingPaymentForm from './components/BookingPaymentForm';
@@ -10,6 +10,7 @@ import PatientAuthPage from './components/PatientAuthPage';
 import PatientDashboard from './components/PatientDashboard';
 import { type TimeConvention, getStoredTimeConvention, setStoredTimeConvention } from './utils/ethiopianTime';
 import { applyPublicAccentPalette } from './utils/themePalette';
+import { deriveBrandInitials, formatProviderLabels, interpolateSiteTokens } from '../../src/utils/siteTokens';
 import { Clock, Globe, ArrowLeft, Check, Moon, Sun } from 'lucide-react';
 import './LandingPage.css';
 
@@ -26,6 +27,33 @@ const getInitialStep = (): number => {
   if (typeof window === 'undefined') return 0;
   if (window.location.pathname.startsWith('/book')) return 1;
   return 0;
+};
+
+const EMPTY_CONFIG: PracticeConfig = {
+  practiceName: '',
+  iconUrl: '',
+  practitionerName: '',
+  practitionerCredentials: '',
+  practitionerImageUrl: '',
+  accentColor: (typeof window !== 'undefined' && localStorage.getItem('practice_public_accent')) || '#214335',
+  quote: '',
+  quoteAuthor: '',
+  bio: '',
+  locationText: '',
+  contactPhone: '',
+  contactEmail: '',
+  googleMapsUrl: '',
+  shiftStart: '09:00',
+  shiftEnd: '17:00',
+  workingHours: {},
+  durationsOffered: [60],
+  hourlyRateEtb: 0,
+  schedulingFeePercent: 0,
+  feeEtb: 0,
+  rescheduleLeadTimeDays: 7,
+  cancellationPolicyText: '',
+  trainingPosters: [],
+  paymentAccounts: [],
 };
 
 export default function App() {
@@ -70,31 +98,8 @@ export default function App() {
     setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
   };
 
-  const [config, setConfig] = useState<any>(() => ({
-    practiceName: 'YerasWEg Psychology Practice',
-    practitionerName: 'Dr. Hana Almaz',
-    practitionerCredentials: 'Licensed Clinical Psychologist',
-    practitionerImageUrl: '',
-    accentColor: (typeof window !== 'undefined' && localStorage.getItem('yw_public_accent')) || '#214335',
-    quote: 'Healing begins when we find a space to speak without fear of judgment.',
-    quoteAuthor: 'Dr. Hana Almaz, Clinical Psychologist',
-    bio: 'A dedicated, confidential therapeutic practice providing compassionate clinical care and psychoeducation in Addis Ababa.',
-    locationText: 'Bulgaria area, near the African Union, Addis Ababa',
-    contactPhone: '',
-    contactEmail: '',
-    googleMapsUrl: '',
-    shiftStart: '09:00',
-    shiftEnd: '17:00',
-    workingHours: {},
-    durationsOffered: [60],
-    hourlyRateEtb: 1200,
-    schedulingFeePercent: 25,
-    feeEtb: 300,
-    rescheduleLeadTimeDays: 7,
-    cancellationPolicyText: '',
-    trainingPosters: [],
-    paymentAccounts: [],
-  }));
+  const [config, setConfig] = useState<PracticeConfig>(EMPTY_CONFIG);
+  const [configLoaded, setConfigLoaded] = useState<boolean>(false);
 
   useEffect(() => {
     applyPublicAccentPalette(config.accentColor, theme === 'dark');
@@ -128,7 +133,6 @@ export default function App() {
   const [patientUser, setPatientUser] = useState<any | null>(null);
   const [checkingPatientAuth, setCheckingPatientAuth] = useState<boolean>(true);
 
-  // Check patient auth on mount so user state is known on the landing page as well as portal
   useEffect(() => {
     fetch('/api/patient/me')
       .then(r => r.json())
@@ -143,7 +147,6 @@ export default function App() {
       .finally(() => setCheckingPatientAuth(false));
   }, []);
 
-  // Sync patientView & routes if navigated via popstate (browser back/forward)
   useEffect(() => {
     const handlePopState = () => {
       const rawPath = window.location.pathname.toLowerCase();
@@ -212,13 +215,14 @@ export default function App() {
     fetch(`/api/public/config?_t=${Date.now()}`, { cache: 'no-store' })
       .then(r => r.json())
       .then(data => {
-        if (data && data.practiceName) {
+        if (data && typeof data === 'object') {
           setConfig(data);
+          const suffix = (data.siteContent?.pageTitleSuffix || '').trim();
+          const name = (data.practiceName || '').trim();
+          if (name) {
+            document.title = suffix ? `${name} · ${suffix}` : name;
+          }
 
-          // Dynamically reflect practice name in document title
-          document.title = `${data.practiceName} · Clinical Psychology Practice`;
-
-          // Dynamically reflect icon in favicon
           if (data.iconUrl) {
             let link = document.querySelector("link[rel~='icon']") as HTMLLinkElement;
             if (!link) {
@@ -230,26 +234,29 @@ export default function App() {
           }
 
           if (data.accentColor) {
-            localStorage.setItem('yw_public_accent', data.accentColor);
+            localStorage.setItem('practice_public_accent', data.accentColor);
             applyPublicAccentPalette(data.accentColor, theme === 'dark');
           }
         }
       })
       .catch(err => {
-        console.warn('Using default config fallback:', err);
+        console.warn('Could not load config:', err);
+      })
+      .finally(() => {
+        setConfigLoaded(true);
       });
   }, []);
 
   const handleSelectConvention = (pref: TimeConvention) => {
     setTimeConvention(pref);
     setStoredTimeConvention(pref);
-    setStep(2); // Advance to Calendar/Timeline
+    setStep(2);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleBookingSuccess = (result: any) => {
     setBookingResult(result);
-    setStep(4); // Advance to Confirmation
+    setStep(4);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -257,14 +264,29 @@ export default function App() {
     if (typeof window !== 'undefined') {
       window.history.pushState({}, '', '/book');
     }
-    setStep(1); // Step 1: Choose time convention
+    setStep(1);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  const primaryDuration = config.durationsOffered?.[0] ?? 60;
+  const tokenValues = {
+    practice: config.practiceName,
+    practitioner: config.practitionerName,
+    city: config.siteContent?.city || '',
+    location: config.locationText,
+    duration: primaryDuration,
+    rate: config.hourlyRateEtb,
+    fee: config.feeEtb,
+    providers: formatProviderLabels(config.paymentAccounts),
+  };
+
+  const brandInitials = deriveBrandInitials(config.practiceName);
+  const brandSubtitle = interpolateSiteTokens(config.siteContent?.brandSubtitle, tokenValues).trim();
 
   if (isNavigatingToAdmin) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', background: 'var(--sand-50, #fbfaf8)', color: 'var(--forest-900, #14241e)', fontFamily: 'sans-serif' }}>
-        <p style={{ fontSize: '1.05rem', fontWeight: 600 }}>Opening YerasWEg Clinical Admin...</p>
+        <p style={{ fontSize: '1.05rem', fontWeight: 600 }}>Opening Practice Admin...</p>
       </div>
     );
   }
@@ -298,7 +320,7 @@ export default function App() {
     if (checkingPatientAuth) {
       return (
         <div className="app-shell" data-theme={theme} style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <p style={{ color: 'var(--mut)', fontSize: '14px' }}>Connecting to Patient Sanctuary...</p>
+          <p style={{ color: 'var(--mut)', fontSize: '14px' }}>Loading...</p>
         </div>
       );
     }
@@ -342,6 +364,14 @@ export default function App() {
     );
   }
 
+  if (!configLoaded) {
+    return (
+      <div className="app-shell" data-theme={theme} style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <p style={{ color: 'var(--mut)', fontSize: '14px' }}>Loading...</p>
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell" data-theme={theme}>
       {/* 1. PERSISTENT AMBIENT BACKDROP ACROSS THE ENTIRE WALKTHROUGH */}
@@ -376,7 +406,7 @@ export default function App() {
               onClick={handleBackToSanctuary}
               role="button"
               tabIndex={0}
-              title="Return to Practice Sanctuary"
+              title="Return Home"
             >
               {config.iconUrl ? (
                 <img
@@ -398,13 +428,11 @@ export default function App() {
                 className="brand-emblem brand-emblem-fallback"
                 style={{ display: config.iconUrl ? 'none' : 'flex' }}
               >
-                {config.practiceName && !config.practiceName.trim().toLowerCase().startsWith('yerasweg')
-                  ? config.practiceName.trim().slice(0, 2).toUpperCase()
-                  : 'YW'}
+                {brandInitials}
               </div>
               <div className="brand-text">
-                <span className="brand-name">{config.practiceName || 'YerasWEg'}</span>
-                <span className="brand-sub">Addis Ababa · In-Person Therapy</span>
+                {config.practiceName && <span className="brand-name">{config.practiceName}</span>}
+                {brandSubtitle && <span className="brand-sub">{brandSubtitle}</span>}
               </div>
             </div>
 
@@ -485,14 +513,13 @@ export default function App() {
                 onClick={handleBackToSanctuary}
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Sanctuary</span>
+                <span>Home</span>
               </button>
             </div>
           </header>
 
           {/* MAIN STEP BODY */}
           <main className="walkthrough-main-content">
-            {/* STEP 1: TIME CONVENTION PICKER (PAGE NEXT TO BOOK NOW) */}
             {step === 1 && (
               <TimeConventionPicker
                 currentPref={timeConvention}
@@ -501,13 +528,13 @@ export default function App() {
               />
             )}
 
-            {/* STEP 2: CALENDAR & TIMELINE SLOTS */}
             {step === 2 && (
               <CalendarTimelinePicker
                 timeConvention={timeConvention}
                 shiftStart={config.shiftStart || '09:00'}
                 shiftEnd={config.shiftEnd || '17:00'}
-                durationMin={config.durationsOffered?.[0] || 60}
+                durationMin={primaryDuration}
+                subtitleText={interpolateSiteTokens(config.siteContent?.bookingSlotSubtitle, tokenValues)}
                 selectedSlot={selectedSlot}
                 onSelectSlot={(slot) => setSelectedSlot(slot)}
                 onRemoveSlot={() => setSelectedSlot(null)}
@@ -517,28 +544,32 @@ export default function App() {
               />
             )}
 
-            {/* STEP 3: DETAILS & PAYMENT INSTRUCTIONS */}
             {step === 3 && selectedSlot && (
               <BookingPaymentForm
                 slot={selectedSlot}
                 timeConvention={timeConvention}
-                feeEtb={config.feeEtb || 300}
+                feeEtb={config.feeEtb ?? 0}
                 paymentAccounts={config.paymentAccounts || []}
+                practitionerName={config.practitionerName}
+                subtitleText={interpolateSiteTokens(config.siteContent?.bookingPaymentSubtitle, tokenValues)}
+                privacyNote={interpolateSiteTokens(config.siteContent?.bookingPrivacyNote, tokenValues)}
                 onSuccess={handleBookingSuccess}
                 onBack={() => setStep(2)}
                 onOpenConventionModal={() => setIsConventionModalOpen(true)}
               />
             )}
 
-            {/* STEP 4: CONFIRMATION SCREEN */}
             {step === 4 && bookingResult && (
               <BookingConfirmation
                 bookingResult={bookingResult}
                 timeConvention={timeConvention}
-                locationText={config.locationText || 'Bulgaria area, near African Union, Addis Ababa'}
-                practiceName={config.practiceName || 'YerasWEg Psychology Practice'}
-                practitionerName={config.practitionerName || 'Dr. Hana Almaz'}
-                durationMin={config.durationsOffered?.[0] || 60}
+                locationText={config.locationText || ''}
+                practiceName={config.practiceName || ''}
+                practitionerName={config.practitionerName || ''}
+                durationMin={primaryDuration}
+                arriveNote={interpolateSiteTokens(config.siteContent?.confirmationArriveNote, tokenValues)}
+                locationNote={interpolateSiteTokens(config.siteContent?.confirmationLocationNote, tokenValues)}
+                privacyNote={interpolateSiteTokens(config.siteContent?.confirmationPrivacyNote, tokenValues)}
                 onDone={() => {
                   setSelectedSlot(null);
                   setBookingResult(null);
@@ -551,7 +582,7 @@ export default function App() {
         </div>
       )}
 
-      {/* 2. UNIVERSAL ETHIOPIAN & GREGORIAN POPUP MODAL (ACCESSIBLE FROM ANYWHERE) */}
+      {/* 2. UNIVERSAL ETHIOPIAN & GREGORIAN POPUP MODAL */}
       <TimeConventionModal
         isOpen={isConventionModalOpen}
         currentPref={timeConvention}

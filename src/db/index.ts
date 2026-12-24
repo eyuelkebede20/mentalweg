@@ -1,6 +1,13 @@
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import Database from 'better-sqlite3';
 import * as schema from './schema';
+import {
+  LEGACY_DEMO_AUTHOR,
+  LEGACY_DEMO_POST_SLUGS,
+  LEGACY_STOCK_PAYMENT_ACCOUNTS,
+  LEGACY_STOCK_POSTERS,
+  LEGACY_STOCK_SETTINGS,
+} from './legacyDefaults';
 import fs from 'fs';
 import path from 'path';
 
@@ -189,7 +196,7 @@ sqlite.exec(`
     excerpt TEXT,
     content TEXT NOT NULL,
     category TEXT NOT NULL DEFAULT 'Therapy & Insights',
-    author_name TEXT NOT NULL DEFAULT 'Dr. Hana Almaz',
+    author_name TEXT NOT NULL DEFAULT '',
     cover_image_url TEXT,
     read_time_min INTEGER NOT NULL DEFAULT 4,
     published INTEGER NOT NULL DEFAULT 1,
@@ -248,6 +255,98 @@ export function runDbUpgrades(sqliteConn = sqlite) {
           AND approval_status = 'approved';
       `);
       sqliteConn.pragma('user_version = 1');
+    })();
+  }
+
+  if (userVersion < 2) {
+    sqliteConn.transaction(() => {
+      const settingsRows = sqliteConn.prepare('SELECT id, data FROM settings').all() as Array<{ id: number; data: string }>;
+      for (const row of settingsRows) {
+        let parsed: Record<string, any> | null = null;
+        try {
+          const val = JSON.parse(row.data);
+          if (val && typeof val === 'object' && !Array.isArray(val)) {
+            parsed = val;
+          }
+        } catch {
+          parsed = null;
+        }
+        if (!parsed) continue;
+
+        let changed = false;
+        if (parsed.practiceName === LEGACY_STOCK_SETTINGS.practiceName) {
+          parsed.practiceName = 'My Practice';
+          changed = true;
+        }
+        if (parsed.practitionerName === LEGACY_STOCK_SETTINGS.practitionerName) {
+          parsed.practitionerName = '';
+          changed = true;
+        }
+        if (parsed.practitionerCredentials === LEGACY_STOCK_SETTINGS.practitionerCredentials) {
+          parsed.practitionerCredentials = '';
+          changed = true;
+        }
+        if (parsed.quote === LEGACY_STOCK_SETTINGS.quote) {
+          parsed.quote = '';
+          changed = true;
+        }
+        if (parsed.quoteAuthor === LEGACY_STOCK_SETTINGS.quoteAuthor) {
+          parsed.quoteAuthor = '';
+          changed = true;
+        }
+        if (parsed.bio === LEGACY_STOCK_SETTINGS.bio) {
+          parsed.bio = '';
+          changed = true;
+        }
+        if (parsed.locationText === LEGACY_STOCK_SETTINGS.locationText) {
+          parsed.locationText = '';
+          changed = true;
+        }
+
+        if (Array.isArray(parsed.paymentAccounts)) {
+          const nextAccounts = parsed.paymentAccounts.filter((acc: any) =>
+            !LEGACY_STOCK_PAYMENT_ACCOUNTS.some(stock =>
+              acc &&
+              acc.provider === stock.provider &&
+              acc.accountNumber === stock.accountNumber &&
+              acc.holderName === stock.holderName &&
+              (acc.instructions ?? '') === stock.instructions
+            )
+          );
+          if (nextAccounts.length !== parsed.paymentAccounts.length) {
+            parsed.paymentAccounts = nextAccounts;
+            changed = true;
+          }
+        }
+
+        if (Array.isArray(parsed.trainingPosters)) {
+          const nextPosters = parsed.trainingPosters.filter((poster: any) =>
+            !LEGACY_STOCK_POSTERS.some(stock =>
+              poster &&
+              poster.title === stock.title &&
+              poster.date === stock.date &&
+              poster.category === stock.category &&
+              poster.imageUrl === stock.imageUrl &&
+              poster.description === stock.description
+            )
+          );
+          if (nextPosters.length !== parsed.trainingPosters.length) {
+            parsed.trainingPosters = nextPosters;
+            changed = true;
+          }
+        }
+
+        if (changed) {
+          sqliteConn.prepare('UPDATE settings SET data = ? WHERE id = ?').run(JSON.stringify(parsed), row.id);
+        }
+      }
+
+      const placeholders = LEGACY_DEMO_POST_SLUGS.map(() => '?').join(', ');
+      sqliteConn
+        .prepare(`UPDATE posts SET published = 0 WHERE slug IN (${placeholders}) AND author_name = ?`)
+        .run(...LEGACY_DEMO_POST_SLUGS, LEGACY_DEMO_AUTHOR);
+
+      sqliteConn.pragma('user_version = 2');
     })();
   }
 }
