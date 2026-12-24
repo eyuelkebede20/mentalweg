@@ -96,6 +96,42 @@ Addis Ababa, Ethiopia`;
   return sendEmail({ to, subject, text, html });
 }
 
+export function buildPatientSetPasswordEmail(displayName: string, setPasswordUrl: string): {
+  subject: string;
+  text: string;
+  html: string;
+} {
+  const safeName = displayName || 'Client';
+  const subject = 'Portal Access Approved — Set Your Password';
+  const text = `Hello ${safeName},
+
+Your portal access request has been approved.
+
+Please open the link below to set your password and activate your login. This single-use link expires in 24 hours:
+${setPasswordUrl}
+
+If you did not expect this message, you can safely ignore it.`;
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #1c1917; line-height: 1.6;">
+      <h2 style="color: #24574a; margin-top: 0;">Portal Access Approved</h2>
+      <p>Hello ${safeName},</p>
+      <p>Your portal access request has been approved.</p>
+      <div style="margin: 28px 0;">
+        <a href="${setPasswordUrl}" style="background-color: #24574a; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 600; display: inline-block;">
+          Set Password
+        </a>
+      </div>
+      <p style="font-size: 13px; color: #78716c;">
+        This single-use link expires in <strong>24 hours</strong>.<br/>
+        Direct link: <a href="${setPasswordUrl}" style="color: #24574a;">${setPasswordUrl}</a>
+      </p>
+    </div>
+  `;
+
+  return { subject, text, html };
+}
+
 export async function sendPatientPasswordResetEmail(to: string, displayName: string, resetUrl: string): Promise<boolean> {
   const subject = 'Password Reset Request — YerasWEg Portal';
   const text = `Hello ${displayName},

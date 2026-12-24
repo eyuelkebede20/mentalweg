@@ -92,6 +92,11 @@ interface PendingPatientApproval {
   email?: string;
   phoneE164: string;
   createdAt: string;
+  requestType?: 'new_signup' | 'existing_client_request';
+  requestId?: number | null;
+  requestedEmail?: string | null;
+  storedEmail?: string | null;
+  matchesExistingClient?: boolean;
 }
 
 interface TodayData {
@@ -167,13 +172,22 @@ export default function TodayPage() {
     }
   };
 
-  // 3. Patient Registration Approval
-  const handleApprovePatient = async (id: number) => {
-    setActionLoading(id);
+  // 3. Patient Registration & Account Request Approval
+  const handleApprovePatient = async (patient: PendingPatientApproval) => {
+    const isExistingReq = patient.requestType === 'existing_client_request' && patient.requestId;
+    const loadingKey = isExistingReq ? -patient.requestId! : patient.id;
+    setActionLoading(loadingKey);
     try {
-      const res = await fetch(`/api/admin/patients/${id}/approve`, { method: 'POST' });
+      const url = isExistingReq
+        ? `/api/admin/account-requests/${patient.requestId}/approve`
+        : `/api/admin/patients/${patient.id}/approve`;
+      const res = await fetch(url, { method: 'POST' });
       if (res.ok) {
-        showToast('Patient account approved and welcome email dispatched!');
+        showToast(
+          isExistingReq
+            ? 'Set-password link sent to the email stored on the client record!'
+            : 'Patient account approved and welcome email dispatched!'
+        );
         fetchTodayData();
       } else {
         const err = await res.json().catch(() => ({}));
@@ -186,13 +200,21 @@ export default function TodayPage() {
     }
   };
 
-  const handleRejectPatient = async (id: number) => {
-    if (!confirm('Are you sure you want to decline this patient registration?')) return;
-    setActionLoading(id);
+  const handleRejectPatient = async (patient: PendingPatientApproval) => {
+    const isExistingReq = patient.requestType === 'existing_client_request' && patient.requestId;
+    const promptMsg = isExistingReq
+      ? `Are you sure you want to reject this account request for ${patient.publicId}?`
+      : 'Are you sure you want to decline this patient registration?';
+    if (!confirm(promptMsg)) return;
+    const loadingKey = isExistingReq ? -patient.requestId! : patient.id;
+    setActionLoading(loadingKey);
     try {
-      const res = await fetch(`/api/admin/patients/${id}/reject`, { method: 'POST' });
+      const url = isExistingReq
+        ? `/api/admin/account-requests/${patient.requestId}/reject`
+        : `/api/admin/patients/${patient.id}/reject`;
+      const res = await fetch(url, { method: 'POST' });
       if (res.ok) {
-        showToast('Patient registration declined.');
+        showToast(isExistingReq ? 'Account request deleted.' : 'Patient registration declined.');
         fetchTodayData();
       } else {
         showToast('Failed to decline registration', 'error');
@@ -430,9 +452,12 @@ export default function TodayPage() {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {/* 0. Pending Patient Account Approvals */}
-            {data?.pendingPatientApprovals?.map(patient => (
+            {data?.pendingPatientApprovals?.map(patient => {
+              const isExistingReq = patient.requestType === 'existing_client_request' && Boolean(patient.requestId);
+              const loadingKey = isExistingReq ? -patient.requestId! : patient.id;
+              return (
               <div
-                key={`patient-${patient.id}`}
+                key={isExistingReq ? `acct-req-${patient.requestId}` : `patient-${patient.id}`}
                 style={{
                   background: 'var(--card)',
                   border: '1px solid color-mix(in srgb, var(--warning) 40%, transparent)',
@@ -446,9 +471,9 @@ export default function TodayPage() {
                 }}
               >
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
                     <span style={{ background: 'var(--warning-bg)', color: 'var(--warning)', fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '4px' }}>
-                      Patient Approval Required
+                      {isExistingReq ? `Matches existing client ${patient.publicId}` : 'Patient Approval Required'}
                     </span>
                     <strong style={{ fontSize: '15px' }}>{patient.displayName}</strong>
                     <span style={{ fontSize: '12px', color: 'var(--acc)', fontFamily: 'monospace', fontWeight: 600 }}>
@@ -458,33 +483,49 @@ export default function TodayPage() {
 
                   <div style={{ fontSize: '13px', color: 'var(--ink)', marginTop: '4px' }}>
                     Phone: <strong style={{ fontFamily: 'monospace' }}>{patient.phoneE164}</strong>
-                    {patient.email && <span> · Email: <strong>{patient.email}</strong></span>}
+                    {isExistingReq ? (
+                      <>
+                        <span> · Stored email: <strong>{patient.storedEmail || 'None on record'}</strong></span>
+                        {patient.requestedEmail && (
+                          <span style={{ display: 'block', fontSize: '12px', color: 'var(--mut)', marginTop: '2px' }}>
+                            Typed email on request: {patient.requestedEmail} (approval always sends to stored email)
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      patient.email && <span> · Email: <strong>{patient.email}</strong></span>
+                    )}
                   </div>
                   <span style={{ fontSize: '11px', color: 'var(--mut)', marginTop: '2px', display: 'block' }}>
-                    Registered: {new Date(patient.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                    {isExistingReq ? 'Requested' : 'Registered'}: {new Date(patient.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
                   </span>
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <button
-                    onClick={() => handleRejectPatient(patient.id)}
-                    disabled={actionLoading === patient.id}
+                    onClick={() => handleRejectPatient(patient)}
+                    disabled={actionLoading === loadingKey}
                     className="btn-admin-secondary"
                   >
                     Decline
                   </button>
 
                   <button
-                    onClick={() => handleApprovePatient(patient.id)}
-                    disabled={actionLoading === patient.id}
+                    onClick={() => handleApprovePatient(patient)}
+                    disabled={actionLoading === loadingKey}
                     className="btn-admin-primary"
                   >
                     <CheckCircle className="w-4 h-4" />
-                    {actionLoading === patient.id ? 'Approving...' : 'Approve Patient'}
+                    {actionLoading === loadingKey
+                      ? 'Approving...'
+                      : isExistingReq
+                        ? 'Approve & Send Link'
+                        : 'Approve Patient'}
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
 
             {/* 1. Pending Payments */}
             {data?.pendingPayments.map(p => (

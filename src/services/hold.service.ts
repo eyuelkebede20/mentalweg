@@ -46,6 +46,7 @@ export async function createHold(data: {
         phoneE164: data.phoneE164,
         email: data.email,
         guardianName: data.guardianName,
+        approvalStatus: 'none',
       }).returning().all();
       client = insertResult[0];
     } else {

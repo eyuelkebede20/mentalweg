@@ -67,10 +67,25 @@ interface ClientDetail extends Client {
     by: string;
     at: string;
   }>;
+  accountRequests?: Array<{
+    id: number;
+    clientId: number;
+    email: string;
+    createdAt: string;
+  }>;
+}
+
+interface PendingRequestItem extends Client {
+  requestType?: 'new_signup' | 'existing_client_request';
+  requestId?: number | null;
+  requestedEmail?: string | null;
+  storedEmail?: string | null;
+  matchesExistingClient?: boolean;
 }
 
 export default function ClientsPage() {
   const [clients, setClients] = useState<Client[]>([]);
+  const [pendingRequests, setPendingRequests] = useState<PendingRequestItem[]>([]);
   const [search, setSearch] = useState('');
   const [filterTab, setFilterTab] = useState<'all' | 'pending' | 'patients' | 'verified'>('all');
   const [loading, setLoading] = useState(true);
@@ -86,6 +101,8 @@ export default function ClientsPage() {
 
   // Selected Client Details Drawer / Modal
   const [selectedClient, setSelectedClient] = useState<ClientDetail | null>(null);
+  const [editEmail, setEditEmail] = useState('');
+  const [emailSaving, setEmailSaving] = useState(false);
   const [editNote, setEditNote] = useState('');
   const [noteSaving, setNoteSaving] = useState(false);
   const [copySuccess, setCopySuccess] = useState(false);
@@ -99,10 +116,13 @@ export default function ClientsPage() {
 
   const loadClients = () => {
     setLoading(true);
-    fetch('/api/admin/clients')
-      .then(r => r.json())
-      .then(data => {
-        setClients(Array.isArray(data) ? data : []);
+    Promise.all([
+      fetch('/api/admin/clients').then(r => r.json()).catch(() => []),
+      fetch('/api/admin/patients/pending').then(r => r.json()).catch(() => []),
+    ])
+      .then(([clientsData, pendingData]) => {
+        setClients(Array.isArray(clientsData) ? clientsData : []);
+        setPendingRequests(Array.isArray(pendingData) ? pendingData : []);
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -120,6 +140,7 @@ export default function ClientsPage() {
       if (res.ok) {
         const detail = await res.json();
         setSelectedClient(detail);
+        setEditEmail(detail.email || '');
         setEditNote(detail.note || '');
       } else {
         showToast('Failed to load client details', 'error');
@@ -181,6 +202,66 @@ export default function ClientsPage() {
       }
     } catch (err: any) {
       showToast(err.message, 'error');
+    }
+  };
+
+  const approveAccountRequest = async (requestId: number, clientId: number) => {
+    try {
+      const res = await fetch(`/api/admin/account-requests/${requestId}/approve`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showToast('Set-password link sent to the stored email on the client record!');
+        loadClients();
+        if (selectedClient && selectedClient.id === clientId) {
+          openClientDetail(selectedClient);
+        }
+      } else {
+        showToast(data.error || 'Failed to approve account request', 'error');
+      }
+    } catch (err: any) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const rejectAccountRequest = async (requestId: number, clientId: number) => {
+    if (!confirm('Are you sure you want to reject and delete this account request?')) return;
+    try {
+      const res = await fetch(`/api/admin/account-requests/${requestId}/reject`, { method: 'POST' });
+      if (res.ok) {
+        showToast('Account request deleted.');
+        loadClients();
+        if (selectedClient && selectedClient.id === clientId) {
+          openClientDetail(selectedClient);
+        }
+      } else {
+        showToast('Failed to reject account request', 'error');
+      }
+    } catch (err: any) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleSaveEmail = async () => {
+    if (!selectedClient) return;
+    setEmailSaving(true);
+    try {
+      const res = await fetch(`/api/admin/clients/${selectedClient.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: editEmail.trim() })
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setSelectedClient({ ...selectedClient, email: updated.email });
+        loadClients();
+        showToast('Client email updated.');
+      } else {
+        showToast('Failed to update email', 'error');
+      }
+    } catch (err: any) {
+      showToast(err.message, 'error');
+    } finally {
+      setEmailSaving(false);
     }
   };
 
@@ -289,7 +370,9 @@ export default function ClientsPage() {
     showToast('Private client link copied to clipboard.');
   };
 
-  const pendingCount = clients.filter(c => c.approvalStatus === 'pending').length;
+  const existingClientRequests = pendingRequests.filter(r => r.requestType === 'existing_client_request' && r.requestId);
+  const existingRequestClientIds = new Set(existingClientRequests.map(r => r.id));
+  const pendingCount = pendingRequests.length;
   const portalPatientsCount = clients.filter(c => Boolean(c.passwordHash || c.googleId || c.approvalStatus === 'approved')).length;
   const verifiedCount = clients.filter(c => c.isVerified).length;
 
@@ -303,7 +386,7 @@ export default function ClientsPage() {
     );
     if (!matches) return false;
 
-    if (filterTab === 'pending') return c.approvalStatus === 'pending';
+    if (filterTab === 'pending') return c.approvalStatus === 'pending' || existingRequestClientIds.has(c.id);
     if (filterTab === 'patients') return Boolean(c.passwordHash || c.googleId || c.approvalStatus === 'approved');
     if (filterTab === 'verified') return c.isVerified;
     return true;
@@ -571,6 +654,67 @@ export default function ClientsPage() {
 
       {loading && <p style={{ textAlign: 'center', color: 'var(--mut)', padding: '2rem' }}>Loading user directory...</p>}
 
+      {!loading && existingClientRequests.length > 0 && (filterTab === 'pending' || filterTab === 'all') && (
+        <div style={{ marginBottom: '1.25rem', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          {existingClientRequests.map(reqItem => (
+            <div
+              key={`existing-req-${reqItem.requestId}`}
+              style={{
+                background: 'var(--warning-bg)',
+                border: '1px solid color-mix(in srgb, var(--warning) 45%, transparent)',
+                borderRadius: '10px',
+                padding: '12px 16px',
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '12px',
+              }}
+            >
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span style={{ background: '#b45309', color: '#fff', fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '4px' }}>
+                    Matches existing client {reqItem.publicId}
+                  </span>
+                  <strong style={{ fontSize: '14px', color: 'var(--ink)' }}>{reqItem.displayName}</strong>
+                  <span style={{ fontSize: '12px', fontFamily: 'monospace', color: 'var(--mut)' }}>{reqItem.phoneE164}</span>
+                </div>
+                <div style={{ fontSize: '12.5px', color: 'var(--ink)', marginTop: '4px' }}>
+                  Stored email: <strong>{reqItem.storedEmail || 'None on record (confirm by phone and add email first)'}</strong>
+                  {reqItem.requestedEmail && (
+                    <span style={{ color: 'var(--mut)', marginLeft: '8px' }}>
+                      · Typed email: {reqItem.requestedEmail}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <button
+                  onClick={() => openClientDetail(reqItem)}
+                  className="btn-admin-secondary"
+                  style={{ padding: '5px 10px', fontSize: '12px' }}
+                >
+                  View Record
+                </button>
+                <button
+                  onClick={() => approveAccountRequest(reqItem.requestId!, reqItem.id)}
+                  className="btn-admin-primary"
+                  style={{ padding: '5px 12px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px' }}
+                >
+                  <UserCheck className="w-3.5 h-3.5" /> Approve & Send Link
+                </button>
+                <button
+                  onClick={() => rejectAccountRequest(reqItem.requestId!, reqItem.id)}
+                  style={{ background: 'var(--card)', border: '1px solid #f87171', color: 'var(--danger)', padding: '5px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                >
+                  <UserX className="w-3.5 h-3.5" /> Decline
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {!loading && filteredClients.length === 0 && (
         <div style={{ background: 'var(--card)', border: '1px solid var(--line)', padding: '3rem', textAlign: 'center', borderRadius: '12px' }}>
           <p style={{ color: 'var(--mut)', margin: 0 }}>No users found matching current filters.</p>
@@ -732,6 +876,53 @@ export default function ClientsPage() {
               </button>
             </div>
 
+            {/* Existing-Client Account Requests Alert */}
+            {selectedClient.accountRequests && selectedClient.accountRequests.length > 0 && (
+              <div style={{ marginBottom: '1.25rem', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {selectedClient.accountRequests.map(reqItem => (
+                  <div
+                    key={reqItem.id}
+                    style={{
+                      background: 'var(--warning-bg)',
+                      border: '1px solid color-mix(in srgb, var(--warning) 40%, transparent)',
+                      borderRadius: '8px',
+                      padding: '12px 14px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '10px',
+                    }}
+                  >
+                    <div>
+                      <strong style={{ fontSize: '13px', color: 'var(--warning)', display: 'block' }}>
+                        Matches existing client {selectedClient.publicId} — Portal Access Request
+                      </strong>
+                      <span style={{ fontSize: '12px', color: 'var(--ink)' }}>
+                        Typed email: <strong>{reqItem.email}</strong> · Will send set-password link to stored email:{' '}
+                        <strong>{selectedClient.email || 'None on record'}</strong>
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        onClick={() => approveAccountRequest(reqItem.id, selectedClient.id)}
+                        className="btn-admin-primary"
+                        style={{ padding: '6px 12px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px' }}
+                      >
+                        <UserCheck className="w-3.5 h-3.5" /> Approve & Send Link
+                      </button>
+                      <button
+                        onClick={() => rejectAccountRequest(reqItem.id, selectedClient.id)}
+                        style={{ background: 'var(--card)', border: '1px solid #f87171', color: 'var(--danger)', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                      >
+                        <UserX className="w-3.5 h-3.5" /> Decline
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {/* Pending Registration Action Alert */}
             {selectedClient.approvalStatus === 'pending' && (
               <div style={{ background: 'var(--warning-bg)', border: '1px solid color-mix(in srgb, var(--warning) 40%, transparent)', borderRadius: '8px', padding: '14px', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
@@ -872,6 +1063,40 @@ export default function ClientsPage() {
             )}
 
             {/* Practical Note (Strict Privacy Notice: Max 280 chars, No Health Info) */}
+            <div style={{ marginBottom: '1.25rem' }}>
+              <label className="admin-label" style={{ marginBottom: '4px' }}>
+                Stored Email Address (used for confirmations & portal setup)
+              </label>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <input
+                  type="email"
+                  placeholder="client@example.com"
+                  value={editEmail}
+                  onChange={e => setEditEmail(e.target.value)}
+                  className="admin-input"
+                  style={{ flex: 1 }}
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveEmail}
+                  disabled={emailSaving}
+                  style={{
+                    background: 'var(--card)',
+                    color: 'var(--ink)',
+                    border: '1px solid var(--line)',
+                    padding: '6px 14px',
+                    borderRadius: '6px',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {emailSaving ? 'Saving...' : 'Save Email'}
+                </button>
+              </div>
+            </div>
+
             <div style={{ marginBottom: '1.5rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
                 <label className="admin-label" style={{ margin: 0 }}>

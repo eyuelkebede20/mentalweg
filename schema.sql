@@ -64,11 +64,18 @@ CREATE TABLE clients (
     note TEXT,
     booking_token TEXT UNIQUE,
     password_hash TEXT,
-    approval_status TEXT DEFAULT 'approved' NOT NULL,
+    approval_status TEXT DEFAULT 'none' NOT NULL,
     google_id TEXT,
     reset_token TEXT,
     reset_token_expires_at INTEGER,
     deleted_at INTEGER,
+    created_at INTEGER DEFAULT (strftime('%s', 'now')) NOT NULL
+  );
+
+CREATE TABLE account_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
     created_at INTEGER DEFAULT (strftime('%s', 'now')) NOT NULL
   );
 

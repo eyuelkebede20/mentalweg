@@ -2,10 +2,10 @@ import { FastifyInstance } from 'fastify';
 import { sendAppointmentConfirmation } from '../services/appointmentEmail.service';
 import { z } from 'zod';
 import { db } from '../db';
-import { clientsTable, sessionsTable } from '../db/schema';
-import { eq, and, gte, inArray, isNull, gt } from 'drizzle-orm';
+import { accountRequestsTable, clientsTable, sessionsTable } from '../db/schema';
+import { eq, and, gte, inArray, isNull, gt, sql } from 'drizzle-orm';
 import { hashPassword, verifyPassword, generateResetToken, shouldUseSecureCookie } from '../services/auth.service';
-import { sendPatientApprovalEmail, sendPatientPasswordResetEmail } from '../services/email.service';
+import { sendPatientPasswordResetEmail } from '../services/email.service';
 import { getSettings } from '../services/settings.service';
 import { assertSlotBookable, SlotValidationError } from '../services/slot.service';
 import { computeSchedulingFeeCents } from '../services/hold.service';
@@ -81,6 +81,7 @@ async function verifyGoogleCredential(credential: string) {
 
 export async function patientRoutes(app: FastifyInstance) {
   const authRateLimit = createRateLimitHook({ max: 15, windowMs: 15 * 60 * 1000, keyPrefix: 'patient-auth' });
+  const bookRateLimit = createRateLimitHook({ max: 15, windowMs: 15 * 60 * 1000, keyPrefix: 'patient-book' });
 
   // 1. Patient Registration / Signup (Hidden from landing page, direct link only)
   app.post('/api/patient/signup', { preHandler: authRateLimit }, async (req, reply) => {
@@ -98,6 +99,9 @@ export async function patientRoutes(app: FastifyInstance) {
 
     const cleanName = sanitizeText(parsed.data.displayName);
     const cleanEmail = sanitizeEmail(parsed.data.email);
+    if (!cleanEmail) {
+      return reply.status(400).send({ error: 'Valid email is required' });
+    }
     let normalizedPhone: string;
     try {
       normalizedPhone = normalizeEthiopianPhone(parsed.data.phone);
@@ -105,36 +109,46 @@ export async function patientRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: err.message || 'Invalid Ethiopian phone format (+251...)' });
     }
 
-    const existingByPhone = db.select().from(clientsTable).where(eq(clientsTable.phoneE164, normalizedPhone)).all()[0];
-    if (existingByPhone && existingByPhone.passwordHash) {
-      return reply.status(400).send({ error: 'An account with this phone number already exists. Please log in.' });
-    }
+    const genericSuccess = {
+      success: true,
+      pending: true,
+      message: 'Your registration has been submitted. For clinical care management and confidentiality, patient portal accounts require approval by Dr. Hana. You will receive an email once your account is activated.',
+    };
 
-    const existingByEmail = cleanEmail ? db.select().from(clientsTable).where(eq(clientsTable.email, cleanEmail)).all()[0] : null;
-    if (existingByEmail && existingByEmail.passwordHash) {
-      return reply.status(400).send({ error: 'An account with this email address already exists. Please log in.' });
-    }
-    if (existingByEmail && existingByPhone && existingByEmail.id !== existingByPhone.id) {
-      return reply.status(400).send({ error: 'An account with this email address already exists.' });
-    }
-
+    // Hash before checking for matches so matched and new signups take similar time.
     const pwdHash = await hashPassword(parsed.data.password);
+
+    const existingByPhone = db.select().from(clientsTable).where(
+      and(eq(clientsTable.phoneE164, normalizedPhone), isNull(clientsTable.deletedAt))
+    ).all()[0];
+
+    const existingByEmail = db.select().from(clientsTable).where(
+      and(sql`lower(${clientsTable.email}) = ${cleanEmail}`, isNull(clientsTable.deletedAt))
+    ).all()[0];
+
+    const matchedClients: Array<typeof clientsTable.$inferSelect> = [];
+    if (existingByPhone) matchedClients.push(existingByPhone);
+    if (existingByEmail && existingByEmail.id !== existingByPhone?.id) {
+      matchedClients.push(existingByEmail);
+    }
+
+    if (matchedClients.length > 0) {
+      db.transaction((tx) => {
+        for (const matched of matchedClients) {
+          tx.insert(accountRequestsTable).values({
+            clientId: matched.id,
+            email: cleanEmail,
+          }).run();
+        }
+      });
+      return genericSuccess;
+    }
+
     const token = crypto.randomBytes(16).toString('hex');
 
-    const client = db.transaction((tx) => {
-      if (existingByPhone) {
-        // Attach login credentials to existing guest client without overwriting their existing name/email
-        const [updated] = tx.update(clientsTable).set({
-          email: existingByPhone.email || cleanEmail,
-          passwordHash: pwdHash,
-          approvalStatus: 'pending',
-          bookingToken: existingByPhone.bookingToken || token,
-        }).where(eq(clientsTable.id, existingByPhone.id)).returning().all();
-        return updated;
-      }
-
+    db.transaction((tx) => {
       const publicId = getNextClientPublicId(tx);
-      const [inserted] = tx.insert(clientsTable).values({
+      tx.insert(clientsTable).values({
         publicId,
         displayName: cleanName,
         phoneE164: normalizedPhone,
@@ -143,21 +157,10 @@ export async function patientRoutes(app: FastifyInstance) {
         approvalStatus: 'pending',
         isVerified: false,
         bookingToken: token,
-      }).returning().all();
-      return inserted;
+      }).run();
     });
 
-    return {
-      success: true,
-      pending: true,
-      message: 'Your registration has been submitted. For clinical care management and confidentiality, patient portal accounts require approval by Dr. Hana. You will receive an email once your account is activated.',
-      client: {
-        publicId: client.publicId,
-        displayName: client.displayName,
-        email: client.email,
-        approvalStatus: 'pending',
-      }
-    };
+    return genericSuccess;
   });
 
   // 2. Patient Login
@@ -176,9 +179,10 @@ export async function patientRoutes(app: FastifyInstance) {
     if (!cleanEmail) {
       return reply.status(401).send({ error: 'Invalid email or password.' });
     }
-    const client = db.select().from(clientsTable).where(
-      and(eq(clientsTable.email, cleanEmail), isNull(clientsTable.deletedAt))
-    ).all()[0];
+    const matchingClients = db.select().from(clientsTable).where(
+      and(sql`lower(${clientsTable.email}) = ${cleanEmail}`, isNull(clientsTable.deletedAt))
+    ).all();
+    const client = matchingClients.find(c => Boolean(c.passwordHash)) || matchingClients[0];
 
     if (!client || !client.passwordHash) {
       return reply.status(401).send({ error: 'Invalid email or password.' });
@@ -201,6 +205,10 @@ export async function patientRoutes(app: FastifyInstance) {
         error: 'Your registration was not approved. For inquiries, please contact the practice directly.',
         rejected: true,
       });
+    }
+
+    if (client.approvalStatus !== 'approved') {
+      return reply.status(401).send({ error: 'Invalid email or password.' });
     }
 
     const cookiePayload = JSON.stringify({ clientId: client.id, email: client.email });
@@ -247,44 +255,69 @@ export async function patientRoutes(app: FastifyInstance) {
 
     const { googleId, email, name } = googleProfile;
     const cleanEmail = sanitizeEmail(email);
+    const pendingGoogleBody = {
+      success: true,
+      pending: true,
+      message: 'Your Google sign-in registration was received. For clinical confidentiality, patient accounts require approval by Dr. Hana before login. You will receive an email upon activation.',
+    };
 
     let client = db.select().from(clientsTable).where(
       and(eq(clientsTable.googleId, googleId), isNull(clientsTable.deletedAt))
     ).all()[0];
 
-    if (!client && cleanEmail) {
-      client = db.select().from(clientsTable).where(
-        and(eq(clientsTable.email, cleanEmail), isNull(clientsTable.deletedAt))
-      ).all()[0];
-      if (client) {
-        db.update(clientsTable).set({ googleId }).where(eq(clientsTable.id, client.id)).run();
+    if (!client) {
+      const emailMatches = cleanEmail
+        ? db.select().from(clientsTable).where(
+            and(sql`lower(${clientsTable.email}) = ${cleanEmail}`, isNull(clientsTable.deletedAt))
+          ).all()
+        : [];
+      const emailMatch =
+        emailMatches.find(c => c.approvalStatus === 'approved') ||
+        emailMatches.find(c => c.approvalStatus === 'pending') ||
+        emailMatches.find(c => c.approvalStatus === 'rejected') ||
+        emailMatches[0];
+
+      if (emailMatch) {
+        if (emailMatch.approvalStatus === 'approved') {
+          // Google-verified email owner supersedes any unverified password or pending reset token.
+          const [linked] = db.update(clientsTable).set({
+            googleId,
+            passwordHash: null,
+            resetToken: null,
+            resetTokenExpiresAt: null,
+          }).where(eq(clientsTable.id, emailMatch.id)).returning().all();
+          client = linked;
+        } else {
+          client = emailMatch;
+        }
+      } else {
+        const token = crypto.randomBytes(16).toString('hex');
+        const placeholderPhone = `GOOGLE_${crypto.randomBytes(6).toString('hex')}`;
+
+        db.transaction((tx) => {
+          const publicId = getNextClientPublicId(tx);
+          tx.insert(clientsTable).values({
+            publicId,
+            displayName: sanitizeText(name) || 'Patient',
+            email: cleanEmail,
+            phoneE164: placeholderPhone,
+            googleId,
+            approvalStatus: 'pending',
+            isVerified: false,
+            bookingToken: token,
+          }).run();
+        });
+
+        return reply.status(202).send(pendingGoogleBody);
       }
     }
 
-    if (!client) {
-      const token = crypto.randomBytes(16).toString('hex');
-      const placeholderPhone = `GOOGLE_${crypto.randomBytes(6).toString('hex')}`;
-
-      client = db.transaction((tx) => {
-        const publicId = getNextClientPublicId(tx);
-        const [inserted] = tx.insert(clientsTable).values({
-          publicId,
-          displayName: sanitizeText(name) || 'Patient',
-          email: cleanEmail,
-          phoneE164: placeholderPhone,
-          googleId,
-          approvalStatus: 'pending',
-          isVerified: false,
-          bookingToken: token,
-        }).returning().all();
-        return inserted;
-      });
-
-      return reply.status(202).send({
-        success: true,
-        pending: true,
-        message: 'Your Google sign-in registration was received. For clinical confidentiality, patient accounts require approval by Dr. Hana before login. You will receive an email upon activation.',
-      });
+    if (client.approvalStatus === 'none') {
+      db.insert(accountRequestsTable).values({
+        clientId: client.id,
+        email: cleanEmail || client.email || email.trim().toLowerCase(),
+      }).run();
+      return reply.status(202).send(pendingGoogleBody);
     }
 
     if (client.approvalStatus === 'pending') {
@@ -299,6 +332,10 @@ export async function patientRoutes(app: FastifyInstance) {
         error: 'Your account registration was not approved. Please contact Dr. Hana directly.',
         rejected: true,
       });
+    }
+
+    if (client.approvalStatus !== 'approved') {
+      return reply.status(403).send({ error: 'Account access is not active.' });
     }
 
     const cookiePayload = JSON.stringify({ clientId: client.id, email: client.email });
@@ -335,9 +372,14 @@ export async function patientRoutes(app: FastifyInstance) {
     if (!cleanEmail) {
       return reply.status(400).send({ error: 'Valid email is required' });
     }
-    const client = db.select().from(clientsTable).where(
-      and(eq(clientsTable.email, cleanEmail), isNull(clientsTable.deletedAt))
-    ).all()[0];
+    const matchingApproved = db.select().from(clientsTable).where(
+      and(
+        sql`lower(${clientsTable.email}) = ${cleanEmail}`,
+        eq(clientsTable.approvalStatus, 'approved'),
+        isNull(clientsTable.deletedAt)
+      )
+    ).all();
+    const client = matchingApproved.find(c => Boolean(c.passwordHash || c.googleId)) || matchingApproved[0];
 
     if (client) {
       const resetToken = generateResetToken();
@@ -378,6 +420,7 @@ export async function patientRoutes(app: FastifyInstance) {
       and(
         eq(clientsTable.resetToken, token),
         gt(clientsTable.resetTokenExpiresAt, now),
+        eq(clientsTable.approvalStatus, 'approved'),
         isNull(clientsTable.deletedAt)
       )
     ).all()[0];
@@ -411,7 +454,7 @@ export async function patientRoutes(app: FastifyInstance) {
       and(eq(clientsTable.id, session.clientId), isNull(clientsTable.deletedAt))
     ).all()[0];
 
-    if (!client) {
+    if (!client || client.approvalStatus !== 'approved') {
       return reply.send({ authenticated: false });
     }
 
@@ -447,7 +490,7 @@ export async function patientRoutes(app: FastifyInstance) {
       and(eq(clientsTable.id, session.clientId), isNull(clientsTable.deletedAt))
     ).all()[0];
 
-    if (!client) {
+    if (!client || client.approvalStatus !== 'approved') {
       return reply.status(401).send({ error: 'Patient account not found.' });
     }
 
@@ -528,7 +571,7 @@ export async function patientRoutes(app: FastifyInstance) {
   });
 
   // 9. Instant 1-Click Additional Session Booking for Approved Patient (transactional & race-safe)
-  app.post('/api/patient/sessions/book', async (req, reply) => {
+  app.post('/api/patient/sessions/book', { preHandler: bookRateLimit }, async (req, reply) => {
     const sessionAuth = getPatientFromSession(req);
     if (!sessionAuth) {
       return reply.status(401).send({ error: 'Please log in to book a session.' });
@@ -538,8 +581,8 @@ export async function patientRoutes(app: FastifyInstance) {
       and(eq(clientsTable.id, sessionAuth.clientId), isNull(clientsTable.deletedAt))
     ).all()[0];
 
-    if (!client || client.approvalStatus !== 'approved') {
-      return reply.status(403).send({ error: 'Only approved patient accounts can book sessions directly.' });
+    if (!client || client.approvalStatus !== 'approved' || !client.isVerified) {
+      return reply.status(403).send({ error: 'Only approved verified patient accounts can book sessions directly.' });
     }
 
     const schema = z.object({

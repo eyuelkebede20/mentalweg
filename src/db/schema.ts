@@ -65,11 +65,18 @@ export const clientsTable = sqliteTable('clients', {
   note: text('note'),
   bookingToken: text('booking_token').unique(),
   passwordHash: text('password_hash'),
-  approvalStatus: text('approval_status').notNull().default('approved'), // 'pending', 'approved', 'rejected'
+  approvalStatus: text('approval_status').notNull().default('none'), // 'none', 'pending', 'approved', 'rejected'
   googleId: text('google_id'),
   resetToken: text('reset_token'),
   resetTokenExpiresAt: integer('reset_token_expires_at', { mode: 'timestamp' }),
   deletedAt: integer('deleted_at', { mode: 'timestamp' }),
+  ...timestamps,
+});
+
+export const accountRequestsTable = sqliteTable('account_requests', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  clientId: integer('client_id').notNull().references(() => clientsTable.id, { onDelete: 'cascade' }),
+  email: text('email').notNull(),
   ...timestamps,
 });
 

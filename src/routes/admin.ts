@@ -4,6 +4,7 @@ import { db } from '../db';
 import { 
   sessionsTable, 
   clientsTable, 
+  accountRequestsTable,
   paymentsTable, 
   pushSubscriptionsTable, 
   blocksTable,
@@ -18,9 +19,9 @@ import { eq, and, ne, gte, lt, desc, isNull, sql, inArray } from 'drizzle-orm';
 import { getSettings, updateSettings, normalizeVerifierBaseUrl, SettingsSchema } from '../services/settings.service';
 import { gregorianMonth, ethiopianMonth, groupByMonth } from '../utils/calendarMonth';
 import { sanitizeText, sanitizeEmail, normalizeEthiopianPhone, calculatePaymentTiming } from '../utils/sanitize';
-import { sendEmail, sendPatientApprovalEmail } from '../services/email.service';
+import { sendEmail, sendPatientApprovalEmail, buildPatientSetPasswordEmail } from '../services/email.service';
 import { verifyReceipt } from '../services/verifier.service';
-import { requireAdmin } from '../services/auth.service';
+import { requireAdmin, generateResetToken } from '../services/auth.service';
 import { materializeSeries } from '../services/series.service';
 import { sendAppointmentConfirmation } from '../services/appointmentEmail.service';
 import { getVapidPublicKey, saveSubscription, removeSubscription, countSubscriptions, sendPushNotification } from '../services/notification.service';
@@ -320,6 +321,7 @@ export async function adminRoutes(app: FastifyInstance) {
               email: sanitizeEmail(parsed.data.clientEmail),
               note: parsed.data.note ? sanitizeText(parsed.data.note) : undefined,
               isVerified: isVer,
+              approvalStatus: 'none',
               bookingToken: isVer ? crypto.randomBytes(16).toString('hex') : undefined,
             }).returning().all();
             clientId = newClient.id;
@@ -582,6 +584,7 @@ export async function adminRoutes(app: FastifyInstance) {
         email: sanitizeEmail(parsed.data.email),
         note: parsed.data.note ? sanitizeText(parsed.data.note) : undefined,
         isVerified: parsed.data.isVerified,
+        approvalStatus: 'none',
         bookingToken: parsed.data.isVerified ? crypto.randomBytes(16).toString('hex') : undefined,
       }).returning().all();
       return inserted;
@@ -614,7 +617,17 @@ export async function adminRoutes(app: FastifyInstance) {
         updateData.phoneE164 = body.data.phoneE164.trim();
       }
     }
-    if (body.data.email !== undefined) updateData.email = sanitizeEmail(body.data.email);
+    if (body.data.email !== undefined) {
+      if (body.data.email.trim() === '') {
+        updateData.email = null;
+      } else {
+        const clean = sanitizeEmail(body.data.email);
+        if (!clean) {
+          return reply.status(400).send({ error: 'Invalid email address' });
+        }
+        updateData.email = clean;
+      }
+    }
     if (body.data.isVerified !== undefined) {
       updateData.isVerified = body.data.isVerified;
       if (body.data.isVerified) {
@@ -636,12 +649,47 @@ export async function adminRoutes(app: FastifyInstance) {
     return sanitizeClientForAdmin(client);
   });
 
+  function getPendingPatientRequests() {
+    const newSignups = db.select().from(clientsTable).where(
+      and(eq(clientsTable.approvalStatus, 'pending'), isNull(clientsTable.deletedAt))
+    ).orderBy(desc(clientsTable.createdAt)).all().map(c => ({
+      ...sanitizeClientForAdmin(c),
+      requestType: 'new_signup' as const,
+      requestId: null as number | null,
+      requestedEmail: c.email || null,
+      storedEmail: c.email || null,
+      matchesExistingClient: false,
+      createdAt: c.createdAt,
+    }));
+
+    const existingRequests = db.select({
+      request: accountRequestsTable,
+      client: clientsTable,
+    })
+      .from(accountRequestsTable)
+      .innerJoin(clientsTable, eq(accountRequestsTable.clientId, clientsTable.id))
+      .where(isNull(clientsTable.deletedAt))
+      .orderBy(desc(accountRequestsTable.createdAt))
+      .all()
+      .map(({ request, client }) => ({
+        ...sanitizeClientForAdmin(client),
+        requestType: 'existing_client_request' as const,
+        requestId: request.id,
+        clientId: client.id,
+        requestedEmail: request.email,
+        storedEmail: client.email || null,
+        matchesExistingClient: true,
+        createdAt: request.createdAt,
+      }));
+
+    return [...newSignups, ...existingRequests].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }
+
   // Patient Registration Approval Endpoints
   app.get('/api/admin/patients/pending', async () => {
-    const rows = db.select().from(clientsTable).where(
-      and(eq(clientsTable.approvalStatus, 'pending'), isNull(clientsTable.deletedAt))
-    ).orderBy(desc(clientsTable.createdAt)).all();
-    return rows.map(sanitizeClientForAdmin);
+    return getPendingPatientRequests();
   });
 
   app.post('/api/admin/patients/:id/approve', async (req, reply) => {
@@ -649,8 +697,13 @@ export async function adminRoutes(app: FastifyInstance) {
     const params = paramsSchema.safeParse(req.params);
     if (!params.success) return reply.status(400).send({ error: 'Invalid ID' });
 
-    const client = db.select().from(clientsTable).where(eq(clientsTable.id, params.data.id)).all()[0];
+    const client = db.select().from(clientsTable).where(
+      and(eq(clientsTable.id, params.data.id), isNull(clientsTable.deletedAt))
+    ).all()[0];
     if (!client) return reply.status(404).send({ error: 'Client not found' });
+    if (client.approvalStatus === 'none') {
+      return reply.status(400).send({ error: 'This client has not submitted a portal signup.' });
+    }
 
     const token = client.bookingToken || crypto.randomBytes(16).toString('hex');
     const [updated] = db.update(clientsTable).set({
@@ -680,6 +733,79 @@ export async function adminRoutes(app: FastifyInstance) {
 
     logAudit('admin', 'reject_patient', 'client', params.data.id);
     return { success: true, client: sanitizeClientForAdmin(updated) };
+  });
+
+  app.post('/api/admin/account-requests/:id/approve', async (req, reply) => {
+    const paramsSchema = z.object({ id: z.coerce.number().int() });
+    const params = paramsSchema.safeParse(req.params);
+    if (!params.success) return reply.status(400).send({ error: 'Invalid ID' });
+
+    const request = db.select().from(accountRequestsTable).where(eq(accountRequestsTable.id, params.data.id)).all()[0];
+    if (!request) return reply.status(404).send({ error: 'Account request not found' });
+
+    const client = db.select().from(clientsTable).where(
+      and(eq(clientsTable.id, request.clientId), isNull(clientsTable.deletedAt))
+    ).all()[0];
+    if (!client) return reply.status(404).send({ error: 'Client not found' });
+
+    if (!client.email || !client.email.trim()) {
+      return reply.status(400).send({
+        error: `Client ${client.publicId} has no email address on record. Please confirm their identity by phone and add their email address first.`,
+      });
+    }
+
+    const storedEmail = client.email.trim();
+    const resetToken = generateResetToken();
+    const resetTokenExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const token = client.bookingToken || crypto.randomBytes(16).toString('hex');
+
+    const baseUrl = env.BASE_URL.replace(/\/$/, '');
+    const setPasswordUrl = `${baseUrl}/patient/reset?token=${resetToken}`;
+    const emailContent = buildPatientSetPasswordEmail(client.displayName, setPasswordUrl);
+    let sent = false;
+    try {
+      sent = await sendEmail({
+        to: storedEmail,
+        ...emailContent,
+      });
+    } catch {
+      sent = false;
+    }
+
+    if (!sent) {
+      return reply.status(502).send({
+        error: 'Could not send the set-password email. The request was kept so you can check email settings and retry.',
+      });
+    }
+
+    const updated = db.transaction((tx) => {
+      const [u] = tx.update(clientsTable).set({
+        approvalStatus: 'approved',
+        isVerified: true,
+        bookingToken: token,
+        resetToken,
+        resetTokenExpiresAt,
+      }).where(eq(clientsTable.id, client.id)).returning().all();
+
+      tx.delete(accountRequestsTable).where(eq(accountRequestsTable.id, request.id)).run();
+      return u;
+    });
+
+    logAudit('admin', 'approve_account_request', 'client', client.id);
+    return { success: true, client: sanitizeClientForAdmin(updated) };
+  });
+
+  app.post('/api/admin/account-requests/:id/reject', async (req, reply) => {
+    const paramsSchema = z.object({ id: z.coerce.number().int() });
+    const params = paramsSchema.safeParse(req.params);
+    if (!params.success) return reply.status(400).send({ error: 'Invalid ID' });
+
+    const request = db.select().from(accountRequestsTable).where(eq(accountRequestsTable.id, params.data.id)).all()[0];
+    if (!request) return reply.status(404).send({ error: 'Account request not found' });
+
+    db.delete(accountRequestsTable).where(eq(accountRequestsTable.id, request.id)).run();
+    logAudit('admin', 'reject_account_request', 'account_request', request.id);
+    return { success: true };
   });
 
   // 5. Payments
@@ -1223,17 +1349,8 @@ export async function adminRoutes(app: FastifyInstance) {
       clientPhone: c.client?.phoneE164 || '',
     }));
 
-    // Pending patient registration approvals
-    const pendingPatientApprovals = db.select().from(clientsTable).where(
-      and(eq(clientsTable.approvalStatus, 'pending'), isNull(clientsTable.deletedAt))
-    ).orderBy(desc(clientsTable.createdAt)).all().map(c => ({
-      id: c.id,
-      publicId: c.publicId,
-      displayName: c.displayName,
-      email: c.email,
-      phoneE164: c.phoneE164,
-      createdAt: c.createdAt,
-    }));
+    // Pending patient registration approvals & existing-client account requests
+    const pendingPatientApprovals = getPendingPatientRequests();
 
     return {
       dateEAT: eatNow.toISOString().slice(0, 10),
@@ -1425,11 +1542,17 @@ export async function adminRoutes(app: FastifyInstance) {
       ? db.select().from(sessionChangesTable).all().filter(c => sessionIds.includes(c.sessionId))
       : [];
 
+    const accountRequests = db.select().from(accountRequestsTable)
+      .where(eq(accountRequestsTable.clientId, client.id))
+      .orderBy(desc(accountRequestsTable.createdAt))
+      .all();
+
     return {
       ...sanitizeClientForAdmin(client),
       sessions,
       payments,
       changes,
+      accountRequests,
     };
   });
 
@@ -1504,6 +1627,7 @@ export async function adminRoutes(app: FastifyInstance) {
       .where(eq(clientsTable.id, params.data.id))
       .run();
 
+    db.delete(accountRequestsTable).where(eq(accountRequestsTable.clientId, params.data.id)).run();
     logAudit('admin', 'delete_client', 'client', params.data.id);
     return { success: true, message: 'Client anonymized and deleted' };
   });

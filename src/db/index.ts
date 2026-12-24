@@ -82,11 +82,18 @@ sqlite.exec(`
     note TEXT,
     booking_token TEXT UNIQUE,
     password_hash TEXT,
-    approval_status TEXT DEFAULT 'approved' NOT NULL,
+    approval_status TEXT DEFAULT 'none' NOT NULL,
     google_id TEXT,
     reset_token TEXT,
     reset_token_expires_at INTEGER,
     deleted_at INTEGER,
+    created_at INTEGER DEFAULT (strftime('%s', 'now')) NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS account_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
     created_at INTEGER DEFAULT (strftime('%s', 'now')) NOT NULL
   );
 
@@ -208,7 +215,7 @@ sqlite.exec(`
 
 // Safe incremental columns for clients, admin, sessions, payments tables
 try { sqlite.exec("ALTER TABLE clients ADD COLUMN password_hash TEXT;"); } catch {}
-try { sqlite.exec("ALTER TABLE clients ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'approved';"); } catch {}
+try { sqlite.exec("ALTER TABLE clients ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'none';"); } catch {}
 try { sqlite.exec("ALTER TABLE clients ADD COLUMN google_id TEXT;"); } catch {}
 try { sqlite.exec("ALTER TABLE clients ADD COLUMN reset_token TEXT;"); } catch {}
 try { sqlite.exec("ALTER TABLE clients ADD COLUMN reset_token_expires_at INTEGER;"); } catch {}
@@ -228,6 +235,24 @@ try {
     WHERE status = 'pending' AND (verified = 1 OR method = 'rejected');
   `);
 } catch {}
+
+export function runDbUpgrades(sqliteConn = sqlite) {
+  const userVersion = Number(sqliteConn.pragma('user_version', { simple: true }) || 0);
+  if (userVersion < 1) {
+    sqliteConn.transaction(() => {
+      sqliteConn.exec(`
+        UPDATE clients
+        SET approval_status = 'none'
+        WHERE (password_hash IS NULL OR password_hash = '')
+          AND (google_id IS NULL OR google_id = '')
+          AND approval_status = 'approved';
+      `);
+      sqliteConn.pragma('user_version = 1');
+    })();
+  }
+}
+
+runDbUpgrades();
 
 export const db = drizzle(sqlite, { schema });
 export const rawSqlite = sqlite;
